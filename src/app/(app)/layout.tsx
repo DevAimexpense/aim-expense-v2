@@ -44,7 +44,7 @@ export default async function AppLayout({
           permissions={org.permissions}
           orgName={org.orgName}
           entityType={org.entityType}
-          userName={session.displayName}
+          userName={org?.userNames.displayName || session.displayName} // NAME-02: ชื่อสดจาก DB
           userAvatar={session.avatarUrl || undefined}
           isAdmin={org.role === "admin"}
           isBackofficeAdmin={backofficeAdmin}

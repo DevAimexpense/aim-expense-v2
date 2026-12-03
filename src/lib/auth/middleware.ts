@@ -3,6 +3,7 @@
 // ใช้ใน API routes & Server Components
 // ===========================================
 
+import { sessionNames } from "@/lib/user-names";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { getSession, type SessionPayload } from "./session";
@@ -22,6 +23,8 @@ import {
  * Org context — loaded once per request
  */
 export interface OrgContext {
+  /** NAME-02: ชื่อผู้ใช้จาก DB (สดทุก request) — session/JWT อาจค้างชื่อเก่านานถึง 7 วันในเครื่องอื่น */
+  userNames: { displayName: string; documentName: string };
   orgId: string;
   orgName: string;
   entityType: string; // "company" | "personal"
@@ -91,6 +94,8 @@ export const getOrgContext = cache(async function getOrgContextImpl(
     },
     include: {
       org: true,
+      // NAME-02: ชื่อที่ผู้ใช้ตั้งเอง — มากับ query เดิม (ไม่เพิ่มรอบ DB)
+      user: { select: { displayName: true, documentName: true, lineDisplayName: true, fullName: true } },
     },
     orderBy: {
       createdAt: "asc",
@@ -154,6 +159,7 @@ export const getOrgContext = cache(async function getOrgContextImpl(
   };
 
   return {
+    userNames: sessionNames(membership.user),
     orgId: membership.orgId,
     orgName: membership.org.name,
     entityType: membership.org.entityType,

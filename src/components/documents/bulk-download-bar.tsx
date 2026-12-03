@@ -6,7 +6,7 @@
 // ===========================================
 
 import { useRef, useState } from "react";
-import { bulkDownloadDocs, type BulkDocKind, type BulkItem, type BulkMode, type BulkProgress } from "@/lib/utils/bulk-doc-download";
+import { bulkDownloadDocs, bulkLimitError, type BulkDocKind, type BulkItem, type BulkMode, type BulkProgress } from "@/lib/utils/bulk-doc-download";
 import { todayBangkok } from "@/lib/utils/date";
 
 export function BulkDownloadBar({
@@ -26,6 +26,7 @@ export function BulkDownloadBar({
   const [result, setResult] = useState<{ ok: number; failed: { name: string; error: string }[] } | null>(null);
   const cancelRef = useRef<{ cancelled: boolean } | null>(null);
   const running = progress !== null;
+  const limitError = bulkLimitError(items.length); // BULK-02
 
   if (items.length === 0 && !running && !result) return null;
 
@@ -91,7 +92,7 @@ export function BulkDownloadBar({
             <button
               type="button"
               className="app-btn app-btn-primary app-btn-sm"
-              disabled={items.length === 0}
+              disabled={items.length === 0 || !!limitError}
               onClick={() => run("zip")}
               title="ไฟล์ ZIP — PDF แยกใบ ตั้งชื่อตามเลขที่เอกสาร"
             >
@@ -100,7 +101,7 @@ export function BulkDownloadBar({
             <button
               type="button"
               className="app-btn app-btn-secondary app-btn-sm"
-              disabled={items.length === 0}
+              disabled={items.length === 0 || !!limitError}
               onClick={() => run("merged")}
               title="รวมทุกใบเป็น PDF ไฟล์เดียว (เหมาะกับสั่งพิมพ์ทีเดียว)"
             >
@@ -119,6 +120,11 @@ export function BulkDownloadBar({
           </>
         )}
       </div>
+      {limitError && !running && (
+        <div style={{ fontSize: "0.8125rem", color: "#92400e" }} role="status">
+          ⚠️ {limitError}
+        </div>
+      )}
       {running && (
         <div style={{ height: 4, background: "#dbeafe", borderRadius: 2, overflow: "hidden" }} aria-hidden>
           <div

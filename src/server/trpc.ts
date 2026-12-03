@@ -3,6 +3,7 @@
 // Context, router, middleware — เชื่อมต่อ DB จริง
 // ===========================================
 
+import { pickSessionNames } from "@/lib/user-names";
 import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import { getSession } from "@/lib/auth/session";
@@ -61,8 +62,8 @@ export async function createTRPCContext(): Promise<TRPCContext> {
     session: {
       userId: session.userId,
       lineUserId: session.lineUserId,
-      displayName: session.displayName,
-      documentName: session.documentName || session.displayName,
+      // NAME-02: ชื่อจาก DB (มากับ org context) ก่อนชื่อใน JWT — ตั้งชื่อในเครื่องหนึ่ง เครื่องอื่นใช้ทันที
+      ...pickSessionNames(session, org?.userNames),
       avatarUrl: session.avatarUrl,
       onboardingStep: session.onboardingStep,
       activeOrgId: session.activeOrgId ?? null,

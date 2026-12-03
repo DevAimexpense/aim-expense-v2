@@ -45,7 +45,7 @@ export default async function DashboardPage() {
       )}
       <DashboardClient
         orgName={org.orgName}
-        userName={session.displayName}
+        userName={org?.userNames.displayName || session.displayName} // NAME-02
         plan={plan}
         entityType={org.entityType}
         vatRegistered={readVatRegistered(orgRow?.settings)}

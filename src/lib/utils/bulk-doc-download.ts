@@ -15,6 +15,19 @@ export type BulkMode = "zip" | "merged";
 export type BulkProgress = { done: number; total: number; current: string };
 
 const MESSAGE = "doc-bulk-pdf"; // ตรงกับ BULK_PDF_MESSAGE ใน drive-save-status.tsx
+
+/**
+ * BULK-02: สูงสุดต่อครั้ง — PDF จาก html2canvas ใบละราว 0.4–1 MB ถูกเก็บในหน่วยความจำจนรวมไฟล์เสร็จ
+ * หลายร้อยใบ = หลายร้อย MB → แท็บ (โดยเฉพาะมือถือ/Safari) ค้างหรือรีโหลดเอง
+ */
+export const MAX_BULK_DOCS = 50;
+
+/** ข้อความเมื่อเลือกเกิน · null = ดาวน์โหลดได้ */
+export function bulkLimitError(count: number): string | null {
+  return count > MAX_BULK_DOCS
+    ? `เลือกได้สูงสุด ${MAX_BULK_DOCS} ใบต่อครั้ง (เลือกอยู่ ${count} ใบ) — แบ่งดาวน์โหลดเป็นชุด เช่น กรองตามเดือนก่อน`
+    : null;
+}
 const PER_DOC_TIMEOUT_MS = 60_000;
 
 /** สร้าง PDF ของเอกสาร 1 ใบผ่าน iframe ซ่อน */
@@ -68,6 +81,8 @@ export async function bulkDownloadDocs(params: {
   signal?: { cancelled: boolean };
 }): Promise<{ downloaded: number; failed: { name: string; error: string }[]; cancelled: boolean }> {
   const { kind, items, mode, fileLabel, onProgress, signal } = params;
+  const limitError = bulkLimitError(items.length);
+  if (limitError) throw new Error(limitError);
   const names = uniqueFileNames(items.map((i) => i.name));
   const files: { name: string; data: Uint8Array }[] = [];
   const failed: { name: string; error: string }[] = [];

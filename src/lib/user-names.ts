@@ -34,3 +34,15 @@ export function normalizeNameInput(s: string | null | undefined): string | null 
   const v = (s || "").replace(/\s+/g, " ").trim();
   return v ? v : null;
 }
+
+/**
+ * NAME-02: ชื่อที่ใช้ใน request นี้ — ชื่อจาก DB (สด) ก่อน · ไม่มี (เช่นยังไม่เลือก org) → ชื่อใน JWT
+ * (JWT อยู่ได้ 7 วัน: ตั้งชื่อในคอมแล้ว มือถือที่ล็อกอินค้างต้องได้ชื่อใหม่ทันที)
+ */
+export function pickSessionNames(
+  jwt: { displayName: string; documentName?: string },
+  db: { displayName: string; documentName: string } | null | undefined,
+): { displayName: string; documentName: string } {
+  if (db && db.displayName) return { displayName: db.displayName, documentName: db.documentName || db.displayName };
+  return { displayName: jwt.displayName, documentName: jwt.documentName || jwt.displayName };
+}
