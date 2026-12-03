@@ -3,6 +3,7 @@
 // Step 3 of onboarding — link Google account to existing LINE user
 // ===========================================
 
+import { sessionNames } from "@/lib/user-names";
 import { NextRequest, NextResponse } from "next/server";
 import {
   exchangeCodeForTokens,
@@ -152,7 +153,7 @@ export async function GET(request: NextRequest) {
     await setSessionCookie({
       userId: user.id,
       lineUserId: user.lineUserId,
-      displayName: user.lineDisplayName,
+      ...sessionNames(user),
       avatarUrl: user.avatarUrl,
       onboardingStep: user.onboardingStep,
       activeOrgId: session.activeOrgId ?? user.activeOrgId ?? null,

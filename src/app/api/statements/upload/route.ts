@@ -6,6 +6,7 @@
 // FormData: file (PDF/รูป), month (YYYY-MM), companyBankId (ว่าง = บัญชีอื่น), bankLabel (กรณีบัญชีอื่น), notes
 // ===========================================
 
+import { userDisplayName } from "@/lib/user-names";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { getOrgContext } from "@/lib/auth/middleware";
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.userId },
-      select: { fullName: true, lineDisplayName: true },
+      select: { fullName: true, lineDisplayName: true, displayName: true },
     });
     const statementId = GoogleSheetsService.generateId("STM");
     await sheets.appendRowByHeaders(SHEET_TABS.BANK_STATEMENTS, {
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest) {
       FileId: uploaded.fileId,
       MonthFolderId: monthFolderId,
       Notes: notes,
-      UploadedBy: user?.fullName || user?.lineDisplayName || "",
+      UploadedBy: userDisplayName(user),
       UploadedByUserId: session.userId,
       UploadedAt: new Date().toISOString(),
     });

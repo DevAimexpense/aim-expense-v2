@@ -382,7 +382,7 @@ export const paymentRouter = router({
         // วันที่จ่ายเงิน = วันที่ตามเอกสาร/ใบเสร็จที่ผู้ใช้กรอก (ไม่ใช่วันที่คีย์รายการ)
         PaymentDate: paidRequested ? input.paymentDate || todayBangkok() : "",
         DueDate: input.dueDate,
-        ApprovedBy: isPaidDirect ? ctx.session.displayName : "",
+        ApprovedBy: isPaidDirect ? ctx.session.documentName : "", // ชื่อบนเอกสาร
         ApprovedAt: isPaidDirect ? now : "",
         PaidAt: isPaidDirect ? now : "",
         BatchID: "",
@@ -398,7 +398,7 @@ export const paymentRouter = router({
         ExpenseNature: input.expenseNature || "",
         CategoryMain: input.categoryMain || "",
         CategorySub: input.categorySub || "",
-        RequesterName: input.requesterName || ctx.session.displayName,
+        RequesterName: input.requesterName || ctx.session.documentName,
         VendorTaxIdSnapshot: vendorTaxIdSnapshot,
         VendorBranchInfo: vendorBranchInfo,
         Notes: input.notes || "",
@@ -807,7 +807,7 @@ export const paymentRouter = router({
         const nextStatus = nextOf(existing);
         const updates: Record<string, string | number> = {
           Status: nextStatus,
-          ApprovedBy: ctx.session.displayName,
+          ApprovedBy: ctx.session.documentName, // ชื่อบนเอกสาร
           ApprovedAt: now,
           ReapprovalOf: "",
           ReapprovalSnapshot: "",

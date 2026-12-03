@@ -4,6 +4,7 @@
 // — ดู lib/auth/handoff.ts
 // ===========================================
 
+import { sessionNames } from "@/lib/user-names";
 import type { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { consumeAuthHandoff } from "@/lib/auth/handoff";
@@ -31,7 +32,7 @@ export async function redeemHandoff(req: NextRequest): Promise<NextResponse | nu
   await setSessionCookieOnResponse(res, {
     userId: user.id,
     lineUserId: user.lineUserId,
-    displayName: user.lineDisplayName,
+    ...sessionNames(user),
     avatarUrl: user.avatarUrl,
     onboardingStep: user.onboardingStep,
     // org ที่ใช้อยู่บนเว็บ (mirror จาก JWT ทุกครั้งที่สลับ org) — regrant ต้องรู้ว่า org ไหน

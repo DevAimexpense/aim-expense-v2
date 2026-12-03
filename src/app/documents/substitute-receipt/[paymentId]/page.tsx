@@ -67,7 +67,7 @@ export default async function SubstituteReceiptPage({
         signatureUrl: org.signatureUrl,
         signatoryName: org.signatoryName,
       }}
-      requester={{ name: payment.CreatedBy || session.displayName }}
+      requester={{ name: payment.CreatedBy || session.documentName || session.displayName }}
       payee={{ name: payee?.PayeeName || "" }}
       payment={{
         paymentId: payment.PaymentID,

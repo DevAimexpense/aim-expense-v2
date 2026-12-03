@@ -1,5 +1,6 @@
 "use client";
 
+import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
@@ -28,6 +29,8 @@ export function ReceiptsClient() {
       .map((t) => [t.sourceBillingId, t.docNumber] as const),
   );
   const [error, setError] = useState<string | null>(null);
+  // BULK-01: เลือกใบเสร็จที่ออกแล้วเพื่อดาวน์โหลดหลายใบ
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [issuingId, setIssuingId] = useState<string | null>(null);
   const [issuingTiId, setIssuingTiId] = useState<string | null>(null);
@@ -40,6 +43,8 @@ export function ReceiptsClient() {
   const issued = all
     .filter((b) => !!b.receiptNumber)
     .sort((a, b) => b.receiptNumber.localeCompare(a.receiptNumber));
+  // BULK-01: "เลือกทั้งหมด" = ใบที่ยังใช้อยู่ (ใบที่ยกเลิกเลือกทีละใบได้)
+  const activeIssued = issued.filter((b) => b.status !== "void");
   // DOC-02: ใบเสร็จที่ PDF ยังไม่เข้า Drive (หรือเก่ากว่าข้อมูล) → บันทึกเบื้องหลังทีละ 3 ใบ
   // (ใบเสร็จที่ออกตรงไม่มีหน้ารายละเอียด และแท็บเอกสารอาจถูก Safari บล็อก)
   // DOC-04: ใบที่ล้มในรอบนี้ → ข้ามไปหยิบใบถัดไป (ไม่ขวางคิว) · ล้มเพราะเข้า Drive ไม่ได้ → หยุดทั้งคิว
@@ -268,9 +273,33 @@ export function ReceiptsClient() {
         <div className="app-card-header" style={{ padding: "1rem 1rem 0" }}>
           <h2 className="app-card-title">ใบเสร็จที่ออกแล้ว ({issued.length})</h2>
         </div>
+        <div style={{ padding: selected.size > 0 ? "0.75rem 1rem 0" : 0 }}>
+          <BulkDownloadBar
+            kind="receipt"
+            label="ใบเสร็จรับเงิน"
+            items={issued
+              .filter((b) => selected.has(b.billingId))
+              .map((b) => ({ id: b.billingId, name: b.receiptNumber || b.billingId }))}
+            onClear={() => setSelected(new Set())}
+          />
+        </div>
         <table className="app-table" style={{ width: "100%" }}>
           <thead>
             <tr>
+              <th style={{ width: "32px" }} className="text-center">
+                <input
+                  type="checkbox"
+                  aria-label="เลือกใบเสร็จที่ยังใช้อยู่ทั้งหมด"
+                  title="เลือก/ยกเลิกใบที่ยังใช้อยู่ทั้งหมด (ไม่รวมใบที่ยกเลิก)"
+                  checked={activeIssued.length > 0 && activeIssued.every((b) => selected.has(b.billingId))}
+                  ref={(el) => {
+                    if (el) el.indeterminate = selected.size > 0 && !activeIssued.every((b) => selected.has(b.billingId));
+                  }}
+                  onChange={(e) =>
+                    setSelected(e.target.checked ? new Set(activeIssued.map((b) => b.billingId)) : new Set())
+                  }
+                />
+              </th>
               <th>เลขที่ใบเสร็จ</th>
               <th>วันที่</th>
               <th>ลูกค้า</th>
@@ -282,13 +311,28 @@ export function ReceiptsClient() {
           <tbody>
             {!list.isLoading && issued.length === 0 && (
               <tr>
-                <td colSpan={6} style={{ textAlign: "center", padding: "1.5rem", color: "#64748b" }}>
+                <td colSpan={7} style={{ textAlign: "center", padding: "1.5rem", color: "#64748b" }}>
                   ยังไม่มีใบเสร็จรับเงิน
                 </td>
               </tr>
             )}
             {issued.map((b) => (
-              <tr key={b.billingId}>
+              <tr key={b.billingId} style={selected.has(b.billingId) ? { background: "#eff6ff" } : undefined}>
+                <td className="text-center">
+                  <input
+                    type="checkbox"
+                    aria-label={`เลือกใบเสร็จ ${b.receiptNumber}`}
+                    checked={selected.has(b.billingId)}
+                    onChange={(e) =>
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(b.billingId);
+                        else next.delete(b.billingId);
+                        return next;
+                      })
+                    }
+                  />
+                </td>
                 <td style={{ fontFamily: "ui-monospace", fontWeight: 600 }}>
                   <span style={b.status === "void" ? { textDecoration: "line-through", color: "#94a3b8" } : undefined}>
                     {b.receiptNumber}

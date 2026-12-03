@@ -59,7 +59,7 @@ async function dbCases(): Promise<Case[]> {
   const customerOrg = admin.orgMembers.find((m) => !readIsBackoffice(m.org.settings));
 
   const sessionFor = (userId: string): NonNullable<Ctx["session"]> => ({
-    userId, lineUserId: admin.lineUserId, displayName: admin.lineDisplayName, avatarUrl: null, onboardingStep: "done", activeOrgId: null,
+    userId, lineUserId: admin.lineUserId, displayName: admin.lineDisplayName, documentName: admin.lineDisplayName, avatarUrl: null, onboardingStep: "done", activeOrgId: null,
   });
   const orgCtx = (m: NonNullable<typeof customerOrg>): NonNullable<Ctx["org"]> => ({
     orgId: m.orgId, orgName: m.org.name, entityType: m.org.entityType, role: m.role,

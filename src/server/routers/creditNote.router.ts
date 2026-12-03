@@ -273,7 +273,7 @@ export const creditNoteRouter = router({
             Status: "issued",
             VoidedAt: "",
             VoidReason: "",
-            PreparedBy: ctx.session.displayName || "",
+            PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
             PreparedByUserId: ctx.session.userId,
             CreatedAt: now,
             UpdatedAt: now,

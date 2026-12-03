@@ -23,6 +23,8 @@ export interface SessionPayload {
   userId: string;
   lineUserId: string;
   displayName: string;
+  /** ชื่อบนเอกสาร (User.documentName → ชื่อในระบบ) — session เก่าไม่มี = ใช้ displayName */
+  documentName?: string;
   avatarUrl: string | null;
   onboardingStep: string; // line_login | line_oa | google | company | done
   // Multi-org support: user อาจมีหลาย org → ต้องเลือกว่า active อันไหน

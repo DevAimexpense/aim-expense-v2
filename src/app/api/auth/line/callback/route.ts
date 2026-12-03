@@ -4,6 +4,7 @@
 // → verify state → exchange code → get user profile → create/update user → set session
 // ===========================================
 
+import { sessionNames } from "@/lib/user-names";
 import { NextRequest, NextResponse } from "next/server";
 import {
   exchangeCodeForLineTokens,
@@ -136,7 +137,7 @@ export async function GET(req: NextRequest) {
     await setSessionCookie({
       userId: user.id,
       lineUserId: user.lineUserId,
-      displayName: user.lineDisplayName,
+      ...sessionNames(user),
       avatarUrl: user.avatarUrl,
       onboardingStep: user.onboardingStep,
       activeOrgId,

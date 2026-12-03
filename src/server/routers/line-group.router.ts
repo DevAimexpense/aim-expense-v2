@@ -4,6 +4,7 @@
 // (รับใบเสร็จ/รายจ่ายจากกลุ่ม → บันทึกเข้า org ที่ผูก)
 // ===========================================
 
+import { userDisplayName } from "@/lib/user-names";
 import { z } from "zod";
 import { router, protectedProcedure, orgProcedure } from "../trpc";
 import { prisma } from "@/lib/prisma";
@@ -35,14 +36,14 @@ export const lineGroupRouter = router({
     const groups = await prisma.lineGroup.findMany({
       where: { orgId: ctx.org.orgId },
       orderBy: { createdAt: "desc" },
-      include: { boundBy: { select: { lineDisplayName: true } } },
+      include: { boundBy: { select: { lineDisplayName: true, displayName: true } } },
     });
     return groups.map((g) => ({
       id: g.id,
       groupId: g.groupId,
       groupName: g.groupName,
       eventName: g.eventName,
-      boundByName: g.boundBy.lineDisplayName,
+      boundByName: userDisplayName(g.boundBy),
       createdAt: g.createdAt,
     }));
   }),

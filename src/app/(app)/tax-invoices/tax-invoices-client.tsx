@@ -1,5 +1,6 @@
 "use client";
 
+import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
@@ -84,30 +85,6 @@ export function TaxInvoicesClient() {
     else setSelected(new Set(issuedRows.map((r) => r.taxInvoiceId)));
   };
 
-  const downloadSelected = () => {
-    const ids = Array.from(selected);
-    if (ids.length === 0) return;
-    if (ids.length > 10) {
-      if (
-        !confirm(
-          `เลือกไว้ ${ids.length} รายการ — browser อาจ block popup. ดำเนินการต่อไหม?`,
-        )
-      ) {
-        return;
-      }
-    }
-    let blocked = 0;
-    ids.forEach((id) => {
-      const url = `/documents/tax-invoice/${id}?download=1`;
-      const w = window.open(url, "_blank");
-      if (!w) blocked++;
-    });
-    if (blocked > 0) {
-      alert(
-        `Browser block popup ${blocked} รายการ — กรุณาอนุญาต popup จาก site นี้แล้วลองอีกครั้ง`,
-      );
-    }
-  };
 
   const formatTHB = (n: number) =>
     n.toLocaleString("th-TH", {
@@ -176,42 +153,15 @@ export function TaxInvoicesClient() {
         />
       </div>
 
-      {selected.size > 0 && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "0.75rem",
-            padding: "0.625rem 1rem",
-            background: "#eff6ff",
-            border: "1px solid #bfdbfe",
-            borderRadius: "0.5rem",
-            marginBottom: "0.75rem",
-            position: "sticky",
-            top: "0.5rem",
-            zIndex: 5,
-          }}
-        >
-          <span
-            style={{ fontSize: "0.875rem", fontWeight: 600, color: "#1e40af" }}
-          >
-            เลือก {selected.size} รายการ
-          </span>
-          <div style={{ flex: 1 }} />
-          <button
-            onClick={downloadSelected}
-            className="app-btn app-btn-primary app-btn-sm"
-          >
-            💾 ดาวน์โหลด PDF ({selected.size})
-          </button>
-          <button
-            onClick={() => setSelected(new Set())}
-            className="app-btn app-btn-ghost app-btn-sm"
-          >
-            ✕ ยกเลิก
-          </button>
-        </div>
-      )}
+      {/* BULK-01: ดาวน์โหลดหลายใบ — ZIP หรือรวม PDF เดียว (สร้างในหน้าเดียว ไม่เปิด popup) */}
+      <BulkDownloadBar
+        kind="tax-invoice"
+        label="ใบกำกับภาษี"
+        items={rows
+          .filter((r) => selected.has(r.taxInvoiceId))
+          .map((r) => ({ id: r.taxInvoiceId, name: r.docNumber || r.taxInvoiceId }))}
+        onClear={() => setSelected(new Set())}
+      />
 
       {listQuery.isLoading ? (
         <LoadingSkeleton />

@@ -2,6 +2,7 @@
 // CTRL-01: ปิดงวดบัญชี — ปิด/เปิดงวด + มอบสิทธิ์ (เจ้าขององค์กรมีสิทธิ์เสมอ)
 // ===========================================
 
+import { userDisplayName } from "@/lib/user-names";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { Prisma } from "@prisma/client";
@@ -50,7 +51,7 @@ export const periodCloseRouter = router({
     const members = canManage
       ? await prisma.orgMember.findMany({
           where: { orgId: ctx.org.orgId, status: "active" },
-          select: { userId: true, role: true, user: { select: { fullName: true, lineDisplayName: true } } },
+          select: { userId: true, role: true, user: { select: { fullName: true, lineDisplayName: true, displayName: true } } },
         })
       : [];
     return {
@@ -62,7 +63,7 @@ export const periodCloseRouter = router({
       members: members.map((m) => ({
         userId: m.userId,
         role: m.role,
-        name: m.user.fullName || m.user.lineDisplayName,
+        name: userDisplayName(m.user),
         isOwner: m.userId === org.ownerId,
         isManager: m.userId === org.ownerId || org.period.managers.includes(m.userId),
       })),

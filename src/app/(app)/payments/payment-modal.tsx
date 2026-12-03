@@ -85,7 +85,8 @@ export function PaymentModal({
     meQuery.data?.permissions?.editPaymentAfterApproval ?? false;
   const myUserId = meQuery.data?.userId || "";
   const myRole = meQuery.data?.role || "";
-  const myDisplayName = meQuery.data?.displayName || "";
+  // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน) — ใช้เป็นค่าเริ่มต้นช่อง "ผู้ขอเบิก"
+  const myDisplayName = meQuery.data?.documentName || meQuery.data?.displayName || "";
   const isAdminOrManager = myRole === "admin" || myRole === "manager";
   const isPostApproval =
     isEdit && payment.status !== "pending" && payment.status !== "rejected";

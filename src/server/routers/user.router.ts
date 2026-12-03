@@ -4,6 +4,7 @@
 // - List / Remove / Update role + eventScope members
 // ===========================================
 
+import { sessionNames, userDisplayName, userDocumentName, normalizeNameInput } from "@/lib/user-names";
 import { z } from "zod";
 import { randomBytes } from "crypto";
 import { TRPCError } from "@trpc/server";
@@ -85,6 +86,68 @@ export const userRouter = router({
   /**
    * List org members + pending invitations
    */
+  /** โปรไฟล์ของฉัน — ชื่อที่แสดงในระบบ / ชื่อบนเอกสาร (ผู้ใช้ตั้งเอง ไม่ผูกชื่อ LINE) */
+  myProfile: protectedProcedure.query(async ({ ctx }) => {
+    const u = await prisma.user.findUnique({
+      where: { id: ctx.session.userId },
+      select: { lineDisplayName: true, fullName: true, displayName: true, documentName: true, email: true, avatarUrl: true },
+    });
+    if (!u) throw new TRPCError({ code: "NOT_FOUND", message: "ไม่พบผู้ใช้" });
+    return {
+      lineDisplayName: u.lineDisplayName,
+      email: u.email || "",
+      avatarUrl: u.avatarUrl,
+      /** ค่าที่ผู้ใช้ตั้งเอง (ว่าง = ใช้ค่าเริ่มต้น) */
+      displayName: u.displayName || "",
+      documentName: u.documentName || "",
+      /** ชื่อที่ใช้จริงตอนนี้ */
+      effectiveDisplayName: userDisplayName(u),
+      effectiveDocumentName: userDocumentName(u),
+    };
+  }),
+
+  updateProfile: protectedProcedure
+    .input(
+      z.object({
+        displayName: z.string().max(80, "ชื่อที่แสดงในระบบยาวเกิน 80 ตัวอักษร"),
+        documentName: z.string().max(120, "ชื่อบนเอกสารยาวเกิน 120 ตัวอักษร"),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const user = await prisma.user.update({
+        where: { id: ctx.session.userId },
+        data: {
+          displayName: normalizeNameInput(input.displayName),
+          documentName: normalizeNameInput(input.documentName),
+        },
+      });
+      // session เก็บชื่อไว้ (เมนู/ผู้จัดทำเอกสาร) → ออก cookie ใหม่ทันที ไม่ต้องล็อกอินใหม่
+      const { getSession, setSessionCookie } = await import("@/lib/auth/session");
+      const current = await getSession();
+      await setSessionCookie({
+        userId: user.id,
+        lineUserId: user.lineUserId,
+        ...sessionNames(user),
+        avatarUrl: current?.avatarUrl ?? user.avatarUrl,
+        onboardingStep: current?.onboardingStep ?? user.onboardingStep,
+        activeOrgId: current?.activeOrgId ?? user.activeOrgId ?? null,
+      });
+      const orgId = current?.activeOrgId || user.activeOrgId;
+      if (orgId) {
+        await safeAuditLog({
+          data: {
+            orgId,
+            userId: user.id,
+            action: "update",
+            entityType: "user_profile",
+            entityRef: user.id,
+            summary: `เปลี่ยนชื่อ: ในระบบ "${userDisplayName(user)}" · บนเอกสาร "${userDocumentName(user)}"`,
+          },
+        });
+      }
+      return { success: true, ...sessionNames(user) };
+    }),
+
   list: permissionProcedure("manageUsers").query(async ({ ctx }) => {
     const members = await prisma.orgMember.findMany({
       where: { orgId: ctx.org.orgId },
@@ -93,6 +156,7 @@ export const userRouter = router({
           select: {
             id: true,
             lineDisplayName: true,
+            displayName: true,
             linePictureUrl: true,
             lineEmail: true,
             email: true,
@@ -127,7 +191,7 @@ export const userRouter = router({
         status: m.status,
         eventScope: m.eventScope,
         joinedAt: m.joinedAt,
-        displayName: m.user.lineDisplayName || m.user.fullName || "—",
+        displayName: userDisplayName(m.user) || "—",
         avatarUrl: m.user.linePictureUrl,
         email: m.user.email || m.user.lineEmail || "",
       })),
@@ -456,7 +520,7 @@ export const userRouter = router({
       await setSessionCookie({
         userId: user.id,
         lineUserId: user.lineUserId,
-        displayName: user.lineDisplayName,
+        ...sessionNames(user),
         avatarUrl: user.avatarUrl,
         onboardingStep: "done",
         activeOrgId: inv.orgId,
@@ -502,6 +566,7 @@ export const userRouter = router({
             select: {
               id: true,
               lineDisplayName: true,
+              displayName: true,
               linePictureUrl: true,
               fullName: true,
               email: true,
@@ -571,7 +636,7 @@ export const userRouter = router({
           memberId: m.id,
           userId: m.userId,
           role,
-          displayName: m.user.lineDisplayName || m.user.fullName || "—",
+          displayName: userDisplayName(m.user) || "—",
           email: m.user.email || m.user.lineEmail || "",
           avatarUrl: m.user.linePictureUrl,
           isOwner: m.userId === ownerId,

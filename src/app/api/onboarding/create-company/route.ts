@@ -4,6 +4,7 @@
 // → mark onboarding as "done" → next: /dashboard
 // ===========================================
 
+import { sessionNames } from "@/lib/user-names";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -255,7 +256,7 @@ export async function POST(req: NextRequest) {
     await setSessionCookie({
       userId: user.id,
       lineUserId: user.lineUserId,
-      displayName: user.lineDisplayName,
+      ...sessionNames(user),
       avatarUrl: user.avatarUrl,
       onboardingStep: "done",
       activeOrgId: org.id,

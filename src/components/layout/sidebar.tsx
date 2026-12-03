@@ -218,6 +218,12 @@ const NAV_GROUPS: NavGroup[] = [
         permission: "managePermissions",
       },
       {
+        // ทุกคน: ชื่อที่แสดงในระบบ / ชื่อบนเอกสาร (แทนชื่อ LINE)
+        label: "โปรไฟล์ของฉัน",
+        href: "/account/profile",
+        icon: "👤",
+      },
+      {
         label: "ตั้งค่าองค์กร",
         href: "/settings/org",
         icon: "⚙️",
@@ -410,7 +416,9 @@ export function Sidebar({
           </div>
           {!isCollapsed && (
             <div className="sidebar-user-info">
-              <p className="sidebar-user-name">{userName || "User"}</p>
+              <Link href="/account/profile" className="sidebar-user-name" title="แก้ชื่อที่แสดงในระบบและบนเอกสาร" style={{ display: "block", color: "inherit", textDecoration: "none" }}>
+                {userName || "User"}
+              </Link>
               <p className="sidebar-user-role">
                 {isAdmin ? "ผู้ดูแล" : "สมาชิก"}
               </p>

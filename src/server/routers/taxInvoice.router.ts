@@ -335,7 +335,7 @@ export const taxInvoiceRouter = router({
           VATIncluded: input.vatIncluded ? "TRUE" : "FALSE",
           GrandTotal: totals.grandTotal,
           Notes: withReplacementNote(input.notes || "", sourceNote),
-          PreparedBy: ctx.session.displayName || "",
+          PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
           PreparedByUserId: ctx.session.userId,
           IssuedAt: "",
           VoidedAt: "",
@@ -846,7 +846,7 @@ export const taxInvoiceRouter = router({
           GrandTotal: parseFloat(billing.GrandTotal) || 0,
           // SALE-17: ใบออกแทนฉบับที่ยกเลิก → อ้างเลขฉบับเดิม + เหตุผล
           Notes: withReplacementNote(billing.Notes || "", replacementNote(sameSourceTis)),
-          PreparedBy: ctx.session.displayName || "",
+          PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
           PreparedByUserId: ctx.session.userId,
           IssuedAt: "",
           VoidedAt: "",
@@ -1002,7 +1002,7 @@ export const taxInvoiceRouter = router({
           GrandTotal: parseFloat(quotation.GrandTotal) || 0,
           // SALE-17: ใบออกแทนฉบับที่ยกเลิก → อ้างเลขฉบับเดิม + เหตุผล
           Notes: withReplacementNote(quotation.Notes || "", replacementNote(sameSourceTis)),
-          PreparedBy: ctx.session.displayName || "",
+          PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
           PreparedByUserId: ctx.session.userId,
           IssuedAt: "",
           VoidedAt: "",

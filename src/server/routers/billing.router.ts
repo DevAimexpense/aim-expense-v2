@@ -452,7 +452,7 @@ export const billingRouter = router({
             BankAccountID: "",
             Notes: input.notes || "",
             Terms: input.terms || "",
-            PreparedBy: ctx.session.displayName || "",
+            PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
             PreparedByUserId: ctx.session.userId,
             CreatedAt: now,
             UpdatedAt: now,
@@ -598,7 +598,7 @@ export const billingRouter = router({
             BankAccountID: "",
             Notes: input.notes || "",
             Terms: "",
-            PreparedBy: ctx.session.displayName || "",
+            PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
             PreparedByUserId: ctx.session.userId,
             CreatedAt: now,
             UpdatedAt: now,
@@ -989,7 +989,7 @@ export const billingRouter = router({
             BankAccountID: "",
             Notes: withReplacementNote(input.notes || "", replaceNote), // SALE-17b
             Terms: "",
-            PreparedBy: ctx.session.displayName || "",
+            PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
             PreparedByUserId: ctx.session.userId,
             CreatedAt: now,
             UpdatedAt: now,

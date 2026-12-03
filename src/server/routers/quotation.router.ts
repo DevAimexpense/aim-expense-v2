@@ -319,7 +319,7 @@ export const quotationRouter = router({
             GrandTotal: totals.grandTotal,
             Notes: input.notes || "",
             Terms: input.terms || "",
-            PreparedBy: ctx.session.displayName || "",
+            PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
             PreparedByUserId: ctx.session.userId,
             CreatedAt: now,
             UpdatedAt: now,
@@ -670,7 +670,7 @@ export const quotationRouter = router({
             BankAccountID: "",
             Notes: q.Notes || "",
             Terms: q.Terms || "",
-            PreparedBy: ctx.session.displayName || "",
+            PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
             PreparedByUserId: ctx.session.userId,
             CreatedAt: now,
             UpdatedAt: now,

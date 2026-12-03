@@ -3,6 +3,7 @@
 // มอบหมายสมาชิกเข้าโปรเจกต์ (Google Sheets)
 // ===========================================
 
+import { userDisplayName } from "@/lib/user-names";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { router, orgProcedure, permissionProcedure } from "../trpc";
@@ -50,6 +51,7 @@ export const eventAssignmentRouter = router({
             select: {
               id: true,
               lineDisplayName: true,
+              displayName: true,
               linePictureUrl: true,
               fullName: true,
               email: true,
@@ -66,7 +68,7 @@ export const eventAssignmentRouter = router({
           assignmentId: a.AssignmentID,
           eventId: a.EventID,
           userId: a.UserID,
-          displayName: user?.lineDisplayName || user?.fullName || "—",
+          displayName: userDisplayName(user) || "—",
           avatarUrl: user?.linePictureUrl || null,
           email: user?.email || user?.lineEmail || "",
           assignedBy: a.AssignedBy,
@@ -93,6 +95,7 @@ export const eventAssignmentRouter = router({
             select: {
               id: true,
               lineDisplayName: true,
+              displayName: true,
               linePictureUrl: true,
               fullName: true,
               email: true,
@@ -113,7 +116,7 @@ export const eventAssignmentRouter = router({
         .filter((m) => !assignedIds.has(m.userId))
         .map((m) => ({
           userId: m.userId,
-          displayName: m.user.lineDisplayName || m.user.fullName || "—",
+          displayName: userDisplayName(m.user) || "—",
           avatarUrl: m.user.linePictureUrl || null,
           email: m.user.email || m.user.lineEmail || "",
           role: m.role,
@@ -150,7 +153,7 @@ export const eventAssignmentRouter = router({
           status: "active",
         },
         include: {
-          user: { select: { lineDisplayName: true, fullName: true } },
+          user: { select: { lineDisplayName: true, fullName: true, displayName: true } },
         },
       });
       if (!member) {
@@ -193,7 +196,7 @@ export const eventAssignmentRouter = router({
       }
 
       // Audit log
-      const memberName = member.user.lineDisplayName || member.user.fullName || "—";
+      const memberName = userDisplayName(member.user) || "—";
       await safeAuditLog({
         data: {
           orgId: ctx.org.orgId,

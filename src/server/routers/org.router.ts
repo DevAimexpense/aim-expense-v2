@@ -3,6 +3,7 @@
 // สร้าง org + Google Sheets + Drive + set permissions
 // ===========================================
 
+import { sessionNames } from "@/lib/user-names";
 import { z } from "zod";
 import { router, protectedProcedure, orgProcedure } from "../trpc";
 import { prisma } from "@/lib/prisma";
@@ -145,7 +146,7 @@ export const orgRouter = router({
       await setSessionCookie({
         userId: user.id,
         lineUserId: user.lineUserId,
-        displayName: user.lineDisplayName,
+        ...sessionNames(user),
         avatarUrl: user.avatarUrl,
         onboardingStep: user.onboardingStep,
         activeOrgId: input.orgId,
@@ -217,6 +218,7 @@ export const orgRouter = router({
     return {
       userId: ctx.session.userId,
       displayName: ctx.session.displayName,
+      documentName: ctx.session.documentName, // ชื่อบนเอกสาร — ค่าเริ่มต้นช่อง "ผู้ขอเบิก"
       orgId: ctx.org.orgId,
       entityType: ctx.org.entityType,
       role: ctx.org.role,
@@ -588,7 +590,7 @@ export const orgRouter = router({
           await setSessionCookie({
             userId: user.id,
             lineUserId: user.lineUserId,
-            displayName: user.lineDisplayName,
+            ...sessionNames(user),
             avatarUrl: user.avatarUrl,
             onboardingStep: user.onboardingStep,
             activeOrgId: nextOrgId,

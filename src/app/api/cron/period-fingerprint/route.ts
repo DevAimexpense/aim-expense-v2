@@ -70,6 +70,7 @@ export async function GET(req: NextRequest) {
             userId: o.ownerId,
             lineUserId: o.owner.lineUserId,
             displayName: "ระบบตรวจงวดอัตโนมัติ",
+            documentName: "ระบบตรวจงวดอัตโนมัติ",
             avatarUrl: null,
             onboardingStep: "done",
             activeOrgId: o.id,

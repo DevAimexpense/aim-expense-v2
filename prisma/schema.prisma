@@ -16,6 +16,10 @@ model User {
   lineFollowedOAAt     DateTime?         @map("line_followed_oa_at")
   email                String?           @unique
   fullName             String?           @map("full_name")
+  /// ชื่อที่แสดงในระบบ (ผู้ใช้ตั้งเอง) — ว่าง = ใช้ชื่อ LINE
+  displayName          String?           @map("display_name")
+  /// ชื่อบนเอกสาร (ผู้จัดทำ/ผู้ขอเบิก/ผู้อนุมัติ) — ว่าง = ใช้ชื่อที่แสดงในระบบ
+  documentName         String?           @map("document_name")
   avatarUrl            String?           @map("avatar_url")
   onboardingStep       String            @default("line_login") @map("onboarding_step")
   // The org the user last activated on web — mirrors the JWT activeOrgId so the

@@ -21,6 +21,8 @@ export interface TRPCContext {
     userId: string;
     lineUserId: string;
     displayName: string;
+    /** ชื่อบนเอกสาร (ผู้จัดทำ/ผู้ขอเบิก/ผู้อนุมัติ) — ตั้งเองได้ที่ โปรไฟล์ของฉัน */
+    documentName: string;
     avatarUrl: string | null;
     onboardingStep: string;
     activeOrgId: string | null;
@@ -60,6 +62,7 @@ export async function createTRPCContext(): Promise<TRPCContext> {
       userId: session.userId,
       lineUserId: session.lineUserId,
       displayName: session.displayName,
+      documentName: session.documentName || session.displayName,
       avatarUrl: session.avatarUrl,
       onboardingStep: session.onboardingStep,
       activeOrgId: session.activeOrgId ?? null,

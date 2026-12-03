@@ -5,7 +5,11 @@
 // บันทึกเองเมื่อเปิดหน้า ถ้าไฟล์ใน Drive ยังไม่มีหรือเก่ากว่าข้อมูล — ดู useSalesDocAutoSave
 // ===========================================
 
-import { useSalesDocAutoSave, type SalesDocKind } from "@/lib/utils/sales-doc-autosave";
+import { useEffect } from "react";
+import { buildDocPagesPdf, useSalesDocAutoSave, type SalesDocKind } from "@/lib/utils/sales-doc-autosave";
+
+/** BULK-01: หน้าเอกสารที่เปิดใน iframe ซ่อนจากหน้ารายการ (?bulk=1) → สร้าง PDF แล้วส่งไฟล์กลับ ไม่บันทึก Drive */
+export const BULK_PDF_MESSAGE = "doc-bulk-pdf";
 
 export interface DriveSaveProps {
   kind: SalesDocKind;
@@ -20,11 +24,35 @@ export interface DriveSaveProps {
 
 export function DriveSaveStatus(props: DriveSaveProps) {
   // ?download=1 = แท็บดาวน์โหลดที่ปิดตัวเองทันที — ไม่บันทึกซ้อน (หน้ารายละเอียดสั่งบันทึกให้อยู่แล้ว)
-  const downloadOnly =
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("download") === "1";
-  const { state, fileUrl, error } = useSalesDocAutoSave({ ...props, enabled: props.enabled && !downloadOnly });
+  const search = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const downloadOnly = search?.get("download") === "1";
+  // BULK-01: ดาวน์โหลดหลายใบ — สร้าง PDF ส่งกลับหน้ารายการ (ไม่บันทึก Drive / ไม่สร้างเวอร์ชันใหม่)
+  const bulk = search?.get("bulk") === "1";
+  const { state, fileUrl, error } = useSalesDocAutoSave({ ...props, enabled: props.enabled && !downloadOnly && !bulk });
 
-  if (!props.enabled || downloadOnly || state === "idle" || state === "skipped") return null;
+  useEffect(() => {
+    if (!bulk || window.parent === window) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const blob = await buildDocPagesPdf();
+        const buffer = await blob.arrayBuffer();
+        if (cancelled) return;
+        window.parent.postMessage({ type: BULK_PDF_MESSAGE, id: props.id, ok: true, buffer }, window.location.origin, [buffer]);
+      } catch (err) {
+        if (cancelled) return;
+        window.parent.postMessage(
+          { type: BULK_PDF_MESSAGE, id: props.id, ok: false, error: err instanceof Error ? err.message : String(err) },
+          window.location.origin,
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bulk, props.id]);
+
+  if (!props.enabled || downloadOnly || bulk || state === "idle" || state === "skipped") return null;
   const chip: React.CSSProperties = {
     display: "inline-flex",
     alignItems: "center",

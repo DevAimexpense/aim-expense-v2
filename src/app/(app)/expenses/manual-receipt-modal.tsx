@@ -172,7 +172,8 @@ export function ManualReceiptModal({ events, payees, onClose, onSuccess, attachT
   // Defaults — requester name
   const meQuery = trpc.org.me.useQuery();
   useEffect(() => {
-    if (!form.requesterName && meQuery.data?.displayName) setForm((p) => ({ ...p, requesterName: meQuery.data!.displayName }));
+    if (!form.requesterName && (meQuery.data?.documentName || meQuery.data?.displayName))
+      setForm((p) => ({ ...p, requesterName: meQuery.data!.documentName || meQuery.data!.displayName })); // ชื่อบนเอกสาร
   }, [meQuery.data?.displayName]); // eslint-disable-line
 
   // Auto-fill buyer from org data

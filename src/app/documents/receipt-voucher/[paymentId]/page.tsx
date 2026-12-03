@@ -66,7 +66,7 @@ export default async function ReceiptVoucherPage({
         signatureUrl: org.signatureUrl,
         signatoryName: org.signatoryName,
       }}
-      requester={{ name: payment.CreatedBy || session.displayName }}
+      requester={{ name: payment.CreatedBy || session.documentName || session.displayName }}
       payee={{
         name: payee?.PayeeName || "",
         taxId: payee?.TaxID || "",

@@ -4,6 +4,7 @@
 // (ในอนาคตจะ verify จาก webhook event "follow" — ตอนนี้เชื่อ user ไปก่อน)
 // ===========================================
 
+import { sessionNames } from "@/lib/user-names";
 import { NextResponse } from "next/server";
 import { getSession, setSessionCookie } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
@@ -31,7 +32,7 @@ export async function POST() {
   await setSessionCookie({
     userId: user.id,
     lineUserId: user.lineUserId,
-    displayName: user.lineDisplayName,
+    ...sessionNames(user),
     avatarUrl: user.avatarUrl,
     onboardingStep: user.onboardingStep,
   });

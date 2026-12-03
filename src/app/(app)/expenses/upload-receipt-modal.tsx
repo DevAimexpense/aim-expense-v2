@@ -110,7 +110,8 @@ export function UploadReceiptModal({ events, payees, onClose, onSuccess, attachT
   // Defaults
   const meQuery = trpc.org.me.useQuery();
   useEffect(() => {
-    if (!form.requesterName && meQuery.data?.displayName) setForm((p) => ({ ...p, requesterName: meQuery.data!.displayName }));
+    if (!form.requesterName && (meQuery.data?.documentName || meQuery.data?.displayName))
+      setForm((p) => ({ ...p, requesterName: meQuery.data!.documentName || meQuery.data!.displayName })); // ชื่อบนเอกสาร
   }, [meQuery.data?.displayName]); // eslint-disable-line
 
   // Auto-fill buyer from org on mount (เปลี่ยนกลับ: Session 9 fix — OCR อ่านผิดบ่อย)
