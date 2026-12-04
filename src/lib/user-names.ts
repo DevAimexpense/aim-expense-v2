@@ -46,3 +46,13 @@ export function pickSessionNames(
   if (db && db.displayName) return { displayName: db.displayName, documentName: db.documentName || db.displayName };
   return { displayName: jwt.displayName, documentName: jwt.documentName || jwt.displayName };
 }
+
+/**
+ * NAME-04: ชื่อผู้จัดทำที่พิมพ์บนเอกสารที่ออกไปแล้ว — ใช้ชื่อจากโปรไฟล์เฉพาะเมื่อผู้ใช้ "ตั้งเอง"
+ * (documentName หรือ displayName) · ไม่ได้ตั้ง → ชื่อที่บันทึกตอนออก
+ * (ชื่อ LINE อัปเดตทุกครั้งที่ล็อกอิน — เปลี่ยนชื่อเล่นใน LINE ต้องไม่ทำให้เอกสารเก่าเปลี่ยน)
+ */
+export function issuedDocPreparerName(u: NameFields | null | undefined, snapshot: string): string {
+  if (!u || (!clean(u.documentName) && !clean(u.displayName))) return snapshot;
+  return userDocumentName(u) || snapshot;
+}
