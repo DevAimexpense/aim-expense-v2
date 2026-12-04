@@ -3,6 +3,8 @@
 // (window.print() + html2canvas-based PDF download)
 // ===========================================
 
+import { printedPreparerName } from "@/server/lib/preparer-name";
+import { printedVersion } from "@/lib/pdf-version";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
 import { getOrgContext } from "@/lib/auth/middleware";
@@ -68,6 +70,7 @@ export default async function TaxInvoiceDocumentPage({
 
   // CO-07b: project_manager เห็นเฉพาะเอกสารในขอบเขต หรือที่ตัวเองสร้าง — นอกนั้น = ไม่พบ (กฎเดียวกับ tRPC getById)
   if (!isDocInScope(orgCtx, session.userId, header.EventID, header.PreparedByUserId)) notFound();
+  const preparer = await printedPreparerName(header); // NAME-03
 
   const lines = (batch[SHEET_TABS.TAX_INVOICE_LINES] || [])
     .filter((r) => r.TaxInvoiceID === id)
@@ -85,7 +88,7 @@ export default async function TaxInvoiceDocumentPage({
       driveSave={{
         kind: "tax-invoice",
         id,
-        version: header.UpdatedAt || "",
+        version: printedVersion(header.UpdatedAt || "", preparer, header.PreparedBy || ""), // NAME-03
         savedFor: header.PdfFor || "",
         savedUrl: header.PdfUrl || "",
         savedContentFor: header.PdfContentFor || "", // CTRL-12
@@ -122,7 +125,7 @@ export default async function TaxInvoiceDocumentPage({
           header.VATIncluded === "TRUE" || header.VATIncluded === "true",
         grandTotal: parseFloat(header.GrandTotal) || 0,
         notes: header.Notes || "",
-        preparedBy: header.PreparedBy || "",
+        preparedBy: preparer, // NAME-03: ชื่อบนเอกสารล่าสุดของคนออก
         issuedAt: header.IssuedAt || "",
         voidedAt: header.VoidedAt || "",
         voidReason: header.VoidReason || "",

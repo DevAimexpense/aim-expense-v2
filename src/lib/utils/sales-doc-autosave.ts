@@ -9,6 +9,7 @@
 // PDF สร้างด้วยวิธีเดียวกับปุ่ม "ดาวน์โหลด PDF" (html2canvas + jsPDF จาก .doc-page)
 // ===========================================
 
+import { isSavedFor } from "@/lib/pdf-version";
 import { useEffect, useState } from "react";
 
 export type SalesDocKind = "quotation" | "billing" | "tax-invoice" | "receipt" | "credit-note";
@@ -62,7 +63,7 @@ export function useSalesDocAutoSave(params: {
   enabled: boolean;
 }): { state: SalesDocSaveState; fileUrl: string; error: string } {
   const { kind, id, version, savedFor, savedUrl, savedContentFor, enabled } = params;
-  const upToDate = !!savedUrl && !!savedFor && savedFor === version;
+  const upToDate = !!savedUrl && isSavedFor(savedFor, version); // NAME-03: รวมเวอร์ชัน UpdatedAt~ชื่อ
   const [state, setState] = useState<SalesDocSaveState>(upToDate ? "saved" : "idle");
   const [fileUrl, setFileUrl] = useState(savedUrl);
   const [error, setError] = useState("");

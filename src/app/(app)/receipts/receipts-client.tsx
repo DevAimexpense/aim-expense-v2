@@ -1,5 +1,6 @@
 "use client";
 
+import { isSavedFor } from "@/lib/pdf-version";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -55,7 +56,7 @@ export function ReceiptsClient() {
     (b) =>
       b.status !== "draft" &&
       b.status !== "void" && // ใบที่ยกเลิก/แถวกันเลขซ้ำ (SALE-11) ไม่ต้องสร้าง PDF ใหม่
-      (!b.receiptPdfUrl || b.receiptPdfFor !== b.updatedAt) &&
+      (!b.receiptPdfUrl || !isSavedFor(b.receiptPdfFor, b.updatedAt)) && // NAME-03
       !failedRef.current.has(`${b.billingId}:${b.updatedAt}`),
   );
   const batch = queueStopped ? [] : pendingPdf.slice(0, 3);

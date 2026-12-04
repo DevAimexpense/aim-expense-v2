@@ -11,6 +11,7 @@
 // FormData: file (PDF), kind (quotation|billing|tax-invoice|receipt), id, version (UpdatedAt ที่ render)
 // ===========================================
 
+import { isSavedFor } from "@/lib/pdf-version";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { getOrgContext } from "@/lib/auth/middleware";
@@ -22,6 +23,7 @@ import { invalidateTab } from "@/server/lib/cache";
 import { hasFeature, PLAN_LABELS } from "@/lib/plans";
 import { todayBangkok } from "@/lib/utils/date";
 import { salesDocFingerprint } from "@/server/lib/sales-doc-fingerprint";
+import { printedPreparerName } from "@/server/lib/preparer-name";
 
 export const runtime = "nodejs";
 
@@ -115,14 +117,17 @@ export async function POST(req: NextRequest) {
           await sheets.updateById(cfg.tab, cfg.idCol, id, { [cfg.fpCol]: salesDocFingerprint(kind, row, bfLines) });
           return { status: 200 as const, body: { success: true, backfilled: true } };
         }
-        // ไม่มีอะไรเปลี่ยนตั้งแต่บันทึกครั้งก่อน → ใช้ไฟล์เดิม
-        if (row[cfg.urlCol] && row[cfg.forCol] && row[cfg.forCol] === versionFor) {
+        // ไม่มีอะไรเปลี่ยนตั้งแต่บันทึกครั้งก่อน → ใช้ไฟล์เดิม (NAME-03: รวมเวอร์ชัน UpdatedAt~ชื่อ)
+        if (row[cfg.urlCol] && isSavedFor(row[cfg.forCol], versionFor)) {
           return { status: 200 as const, body: { success: true, fileUrl: row[cfg.urlCol], deduped: true } };
         }
         // CTRL-10: UpdatedAt เปลี่ยนแต่สิ่งที่พิมพ์บนเอกสารเหมือนเดิม (แนบสลิป/ออกใบเสร็จจากใบวางบิล ฯลฯ)
         // → ใช้ไฟล์เดิม ไม่สร้าง _v2 · จด forCol ใหม่ให้หน้าเว็บเลิกสั่งบันทึก
         const lines = cfg.linesTab ? (await sheets.getAll(cfg.linesTab)).filter((l) => l[cfg.idCol] === id) : [];
-        const fingerprint = salesDocFingerprint(kind, row, lines);
+        // NAME-03: ลายนิ้วมือตาม "สิ่งที่พิมพ์จริง" — ชื่อผู้จัดทำ = ชื่อบนเอกสารล่าสุดของคนออก
+        // (ชื่อเหมือนตอนออก = ลายนิ้วมือเดิม → ไม่เกิดไฟล์ใหม่ · เปลี่ยนชื่อ = Drive ได้เวอร์ชันใหม่ 1 ครั้ง)
+        const printedRow = { ...row, PreparedBy: await printedPreparerName(row) };
+        const fingerprint = salesDocFingerprint(kind, printedRow, lines);
         if (row[cfg.urlCol] && row[cfg.fpCol] === fingerprint) {
           await sheets.updateById(cfg.tab, cfg.idCol, id, { [cfg.forCol]: versionFor });
           return { status: 200 as const, body: { success: true, fileUrl: row[cfg.urlCol], deduped: true } };

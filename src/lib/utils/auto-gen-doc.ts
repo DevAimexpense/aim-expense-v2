@@ -8,6 +8,8 @@
 // โดยไม่รบกวน UX ของ user (ทำ background)
 // ===========================================
 
+import { isSavedFor } from "@/lib/pdf-version";
+
 export type SystemDocType = "wht-cert" | "substitute-receipt" | "receipt-voucher";
 /** เอกสารขาย — หน้า /documents/{kind}/{id}?auto=1 บันทึกเองผ่าน /api/documents/save-sales-pdf */
 export type SalesDocType = "quotation" | "billing" | "tax-invoice" | "receipt";
@@ -322,7 +324,7 @@ export function ensureSalesDocSaved(params: {
 }): void {
   const { kind, id, version, savedFor, savedUrl, onDone, onFail } = params;
   if (typeof window === "undefined" || !id || !version) return;
-  if (savedUrl && savedFor === version) return;
+  if (savedUrl && isSavedFor(savedFor, version)) return; // NAME-03
   const key = `${kind}:${id}:${version}`;
   if (salesSaveStarted.has(key)) return;
   salesSaveStarted.add(key);

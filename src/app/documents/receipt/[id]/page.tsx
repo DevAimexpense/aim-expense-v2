@@ -5,6 +5,8 @@
 // ใช้ window.print() ของ browser
 // ===========================================
 
+import { printedPreparerName } from "@/server/lib/preparer-name";
+import { printedVersion } from "@/lib/pdf-version";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
 import { getOrgContext } from "@/lib/auth/middleware";
@@ -67,6 +69,7 @@ export default async function ReceiptDocumentPage({
 
   // CO-07b: project_manager เห็นเฉพาะเอกสารในขอบเขต หรือที่ตัวเองสร้าง — นอกนั้น = ไม่พบ (กฎเดียวกับ tRPC getById)
   if (!isDocInScope(orgCtx, session.userId, header.EventID, header.PreparedByUserId)) notFound();
+  const preparer = await printedPreparerName(header); // NAME-03
 
   const lines = (batch[SHEET_TABS.BILLING_LINES] || [])
     .filter((r) => r.BillingID === id)
@@ -93,7 +96,7 @@ export default async function ReceiptDocumentPage({
       driveSave={{
         kind: "receipt",
         id,
-        version: header.UpdatedAt || "",
+        version: printedVersion(header.UpdatedAt || "", preparer, header.PreparedBy || ""), // NAME-03
         savedFor: header.ReceiptPdfFor || "",
         savedUrl: header.ReceiptPdfUrl || "",
         savedContentFor: header.ReceiptPdfContentFor || "", // CTRL-12
@@ -145,7 +148,7 @@ export default async function ReceiptDocumentPage({
         paidAmount: parseFloat(header.PaidAmount) || 0,
         notes: header.Notes || "",
         terms: header.Terms || "",
-        preparedBy: header.PreparedBy || "",
+        preparedBy: preparer, // NAME-03: ชื่อบนเอกสารล่าสุดของคนออก
       }}
       lines={lines.map((l) => ({
         lineNumber: parseInt(l.LineNumber, 10) || 0,

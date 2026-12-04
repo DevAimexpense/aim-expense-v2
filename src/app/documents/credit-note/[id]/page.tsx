@@ -2,6 +2,8 @@
 // /documents/credit-note/[id] — ใบลดหนี้ / ใบเพิ่มหนี้ พิมพ์ได้ (SALE-02 · ม.86/9-10)
 // ===========================================
 
+import { printedPreparerName } from "@/server/lib/preparer-name";
+import { printedVersion } from "@/lib/pdf-version";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
 import { getOrgContext } from "@/lib/auth/middleware";
@@ -57,6 +59,7 @@ export default async function CreditNoteDocumentPage({ params }: { params: { id:
     );
   }
   if (!isDocInScope(orgCtx, session.userId, note.EventID, note.PreparedByUserId)) notFound();
+  const preparer = await printedPreparerName(note); // NAME-03
   if (!org) redirect("/");
 
   const kind = note.Kind === "debit" ? "debit" : "credit";
@@ -65,7 +68,7 @@ export default async function CreditNoteDocumentPage({ params }: { params: { id:
       driveSave={{
         kind: "credit-note",
         id: params.id,
-        version: note.UpdatedAt || "",
+        version: printedVersion(note.UpdatedAt || "", preparer, note.PreparedBy || ""), // NAME-03
         savedFor: note.PdfFor || "",
         savedUrl: note.PdfUrl || "",
         savedContentFor: note.PdfContentFor || "",
@@ -105,7 +108,7 @@ export default async function CreditNoteDocumentPage({ params }: { params: { id:
         customerTaxId: note.CustomerTaxIdSnapshot || "",
         customerBranch: note.CustomerBranchSnapshot || "",
         customerAddress: note.CustomerAddressSnapshot || "",
-        preparedBy: note.PreparedBy || "",
+        preparedBy: preparer, // NAME-03: ชื่อบนเอกสารล่าสุดของคนออก
       }}
     />
   );

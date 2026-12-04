@@ -3,6 +3,8 @@
 // ใช้ window.print() ของ browser (save as PDF เอง)
 // ===========================================
 
+import { printedPreparerName } from "@/server/lib/preparer-name";
+import { printedVersion } from "@/lib/pdf-version";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
 import { getOrgContext } from "@/lib/auth/middleware";
@@ -64,6 +66,7 @@ export default async function QuotationDocumentPage({
 
   // CO-07b: project_manager เห็นเฉพาะเอกสารในขอบเขต หรือที่ตัวเองสร้าง — นอกนั้น = ไม่พบ (กฎเดียวกับ tRPC getById)
   if (!isDocInScope(orgCtx, session.userId, header.EventID, header.PreparedByUserId)) notFound();
+  const preparer = await printedPreparerName(header); // NAME-03
 
   const lines = (batch[SHEET_TABS.QUOTATION_LINES] || [])
     .filter((r) => r.QuotationID === id)
@@ -80,7 +83,7 @@ export default async function QuotationDocumentPage({
       driveSave={{
         kind: "quotation",
         id,
-        version: header.UpdatedAt || "",
+        version: printedVersion(header.UpdatedAt || "", preparer, header.PreparedBy || ""), // NAME-03
         savedFor: header.PdfFor || "",
         savedUrl: header.PdfUrl || "",
         savedContentFor: header.PdfContentFor || "", // CTRL-12
@@ -118,7 +121,7 @@ export default async function QuotationDocumentPage({
         grandTotal: parseFloat(header.GrandTotal) || 0,
         notes: header.Notes || "",
         terms: header.Terms || "",
-        preparedBy: header.PreparedBy || "",
+        preparedBy: preparer, // NAME-03: ชื่อบนเอกสารล่าสุดของคนออก
       }}
       banks={(batch[SHEET_TABS.COMPANY_BANKS] || [])
         .filter(
