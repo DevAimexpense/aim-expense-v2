@@ -207,9 +207,12 @@ export function billingEditBlockReason(billing: Row, taxInvoices: Row[]): string
   if (billing.ReceiptNumber) {
     return `ใบวางบิลนี้ออกใบเสร็จรับเงิน ${billing.ReceiptNumber} แล้ว — แก้ไขไม่ได้ (ใบเสร็จที่ส่งลูกค้าแล้วต้องไม่เปลี่ยน) · ยกเลิกใบเสร็จที่เมนูใบเสร็จรับเงินก่อน แล้วแก้ใบวางบิลและออกใบเสร็จใหม่`;
   }
-  const issued = taxInvoices.find((t) => t.SourceBillingID === billing.BillingID && t.Status === "issued");
+  // TI-RESET: ใบกำกับที่รีเซ็ตกลับเป็นร่าง (ยังถือเลข) ก็นับ — แก้ที่ใบกำกับภาษี ไม่ใช่ใบวางบิล
+  const issued = taxInvoices.find(
+    (t) => t.SourceBillingID === billing.BillingID && (t.Status === "issued" || (t.Status === "draft" && !!t.DocNumber)),
+  );
   if (issued) {
-    return `ใบวางบิลนี้มีใบกำกับภาษี ${issued.DocNumber} แล้ว — แก้ไขไม่ได้ ให้ยกเลิกใบกำกับภาษีก่อน (หรือออกใบลดหนี้/เพิ่มหนี้)`;
+    return `ใบวางบิลนี้มีใบกำกับภาษี ${issued.DocNumber} แล้ว — แก้ไขไม่ได้ ให้แก้ที่ใบกำกับภาษี (เมนูสถานะ → รีเซ็ต) หรือออกใบลดหนี้/เพิ่มหนี้`;
   }
   return null;
 }

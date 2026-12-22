@@ -2,17 +2,22 @@
 
 import { isSavedFor } from "@/lib/pdf-version";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import { ensureSalesDocSaved, isDriveAccessProblem } from "@/lib/utils/auto-gen-doc";
 import { formatDate } from "@/lib/utils/date";
-
-const formatTHB = (n: number) =>
-  n.toLocaleString("th-TH", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+import {
+  ListSearch,
+  Pager,
+  RowMoreMenu,
+  StatusMenu,
+  formatTHB,
+  matchesSearch,
+  usePaged,
+  type MenuAction,
+  type StatusTone,
+} from "@/components/documents/doc-list-kit";
 
 export function ReceiptsClient() {
   const utils = trpc.useUtils();
@@ -35,17 +40,30 @@ export function ReceiptsClient() {
   const [notice, setNotice] = useState<string | null>(null);
   const [issuingId, setIssuingId] = useState<string | null>(null);
   const [issuingTiId, setIssuingTiId] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  // ปุ่มที่กำลังทำงาน (ออกใบกำกับคู่ / ยกเลิก) — แสดงที่ปุ่มสถานะของแถวนั้น
+  const busyId = issuingTiId;
 
   // จด VAT + "รวมเป็นใบเดียว" → ใบวางบิลที่มี VAT ใช้ใบเสร็จรับเงิน/ใบกำกับภาษีแทน
   const vatRegistered = orgQuery.data?.vatRegistered ?? true;
   const combined = orgQuery.data?.receiptMode === "combined";
 
-  const all = list.data || [];
-  const issued = all
-    .filter((b) => !!b.receiptNumber)
-    .sort((a, b) => b.receiptNumber.localeCompare(a.receiptNumber));
-  // BULK-01: "เลือกทั้งหมด" = ใบที่ยังใช้อยู่ (ใบที่ยกเลิกเลือกทีละใบได้)
-  const activeIssued = issued.filter((b) => b.status !== "void");
+  const all = useMemo(() => list.data || [], [list.data]);
+  const issued = useMemo(
+    () => all.filter((b) => !!b.receiptNumber).sort((a, b) => b.receiptNumber.localeCompare(a.receiptNumber)),
+    [all],
+  );
+  // DOC-LIST: ค้นหา + แบ่งหน้าเฉพาะตารางใบที่ออกแล้ว
+  const shown = useMemo(
+    () =>
+      issued.filter((b) =>
+        matchesSearch(q, b.receiptNumber, b.docNumber, b.customerNameSnapshot, b.customerTaxIdSnapshot, formatTHB(b.grandTotal)),
+      ),
+    [issued, q],
+  );
+  const paged = usePaged(shown, q);
+  // BULK-01: "เลือกทั้งหมด" = ใบที่ยังใช้อยู่ตามคำค้น (ใบที่ยกเลิกเลือกทีละใบได้)
+  const activeShown = shown.filter((b) => b.status !== "void");
   // DOC-02: ใบเสร็จที่ PDF ยังไม่เข้า Drive (หรือเก่ากว่าข้อมูล) → บันทึกเบื้องหลังทีละ 3 ใบ
   // (ใบเสร็จที่ออกตรงไม่มีหน้ารายละเอียด และแท็บเอกสารอาจถูก Safari บล็อก)
   // DOC-04: ใบที่ล้มในรอบนี้ → ข้ามไปหยิบใบถัดไป (ไม่ขวางคิว) · ล้มเพราะเข้า Drive ไม่ได้ → หยุดทั้งคิว
@@ -172,6 +190,104 @@ export function ReceiptsClient() {
     }
   };
 
+  type ReceiptRow = (typeof issued)[number];
+
+  const receiptStatus = (b: ReceiptRow): { label: string; tone: StatusTone } => {
+    if (b.status === "void") return { label: "ยกเลิก", tone: "muted" };
+    // SALE-14: โหมดแยกที่ยังไม่มีใบกำกับคู่ที่ออกเลขแล้ว
+    if (b.docKind === "receipt" && b.taxDocMode === "separate" && b.vatAmount > 0 && tiList.isSuccess && !issuedTiBySource.has(b.billingId)) {
+      return { label: "รอออกใบกำกับคู่", tone: "warn" };
+    }
+    return { label: "ออกแล้ว", tone: "success" };
+  };
+
+  // เมนูสถานะ — กติกาเดิมของแต่ละแบบ (SALE-02/13/14/17b/19) ย้ายจากปุ่มท้ายแถวมาไว้ที่นี่
+  const receiptActions = (b: ReceiptRow): MenuAction[] => {
+    const items: MenuAction[] = [];
+    const isVoid = b.status === "void";
+    if (
+      b.docKind === "receipt" &&
+      !isVoid &&
+      b.taxDocMode === "separate" &&
+      b.vatAmount > 0 &&
+      tiList.isSuccess &&
+      !issuedTiBySource.has(b.billingId)
+    ) {
+      items.push({
+        key: "ti",
+        icon: "🧮",
+        label: "ออกใบกำกับภาษีคู่",
+        hint: "ลงวันที่เดียวกับใบเสร็จ",
+        onSelect: () => handleIssueTi(b.billingId),
+      });
+    }
+    if (b.docKind === "receipt" && !isVoid && b.taxDocMode !== "combined") {
+      items.push({ key: "edit", icon: "✏️", label: "แก้ไข", href: `/receipts/${b.billingId}/edit` });
+    }
+    if (b.docKind === "receipt" && !isVoid && b.taxDocMode === "combined") {
+      items.push({
+        key: "edit",
+        icon: "✏️",
+        label: "แก้ไข",
+        disabledReason: "ใบเสร็จรับเงิน/ใบกำกับภาษี แก้ไม่ได้ — ออกใบลด/เพิ่มหนี้ หรือยกเลิกแล้วออกใหม่",
+      });
+      items.push({
+        key: "cn",
+        icon: "↩️",
+        label: "ออกใบลดหนี้/เพิ่มหนี้",
+        href: `/credit-notes/new?kind=credit&sourceType=receipt&sourceId=${encodeURIComponent(b.billingId)}`,
+      });
+    }
+    if (b.docKind !== "receipt" && !isVoid) {
+      items.push({
+        key: "edit",
+        icon: "✏️",
+        label: "แก้ไข",
+        disabledReason: `ยกเลิกใบเสร็จก่อน แล้วแก้ที่ใบวางบิล ${b.docNumber}`,
+      });
+    }
+    if (b.docKind === "receipt" && isVoid && b.grandTotal > 0) {
+      items.push({
+        key: "replace",
+        icon: "🔁",
+        label: "ออกใบใหม่แทน",
+        hint: b.voidReason ? `ยกเลิกเพราะ: ${b.voidReason}` : "อ้างเลขเดิม",
+        href: `/receipts/new?replaces=${encodeURIComponent(b.billingId)}`,
+      });
+    }
+    if (!isVoid) {
+      items.push({ key: "d", divider: true });
+      if (b.docKind !== "receipt") {
+        items.push({
+          key: "void",
+          icon: "⛔",
+          label: "ยกเลิกใบเสร็จ",
+          danger: true,
+          hint: "เพื่อแก้ใบวางบิลแล้วออกใหม่ · การรับเงินยังอยู่",
+          onSelect: () => handleVoidBillingReceipt(b.billingId, b.receiptNumber, b.docNumber),
+        });
+      } else {
+        items.push({
+          key: "void",
+          icon: "⛔",
+          label: "ยกเลิกใบเสร็จ",
+          danger: true,
+          onSelect: () => handleVoid(b.billingId, b.receiptNumber, vatRegistered && b.isVat && b.vatAmount > 0),
+        });
+      }
+    }
+    return items;
+  };
+
+  const receiptMore = (b: ReceiptRow): MenuAction[] => {
+    const items: MenuAction[] = [
+      { key: "print", icon: "🖨", label: "พิมพ์ / ดาวน์โหลด PDF", href: `/documents/receipt/${b.billingId}`, external: true },
+    ];
+    if (b.receiptPdfUrl) items.push({ key: "drive", icon: "📁", label: "เปิดไฟล์ใน Google Drive", href: b.receiptPdfUrl, external: true });
+    if (b.docKind !== "receipt") items.push({ key: "bil", icon: "🧾", label: `ดูใบวางบิล ${b.docNumber}`, href: `/billings/${b.billingId}` });
+    return items;
+  };
+
   return (
     <div className="app-page">
       <div className="app-page-header">
@@ -270,9 +386,12 @@ export function ReceiptsClient() {
       </div>
 
       {/* ออกแล้ว */}
-      <div className="app-card" style={{ padding: 0, overflowX: "auto" }}>
-        <div className="app-card-header" style={{ padding: "1rem 1rem 0" }}>
+      <div className="app-card" style={{ padding: 0 }}>
+        <div className="app-card-header" style={{ padding: "1rem 1rem 0", display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
           <h2 className="app-card-title">ใบเสร็จที่ออกแล้ว ({issued.length})</h2>
+          <div style={{ marginLeft: "auto", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <ListSearch value={q} onChange={setQ} placeholder="ค้นหาเลขใบเสร็จ ลูกค้า เลขใบวางบิล" />
+          </div>
         </div>
         <div style={{ padding: selected.size > 0 ? "0.75rem 1rem 0" : 0 }}>
           <BulkDownloadBar
@@ -284,173 +403,107 @@ export function ReceiptsClient() {
             onClear={() => setSelected(new Set())}
           />
         </div>
-        <table className="app-table" style={{ width: "100%" }}>
-          <thead>
-            <tr>
-              <th style={{ width: "32px" }} className="text-center">
-                <input
-                  type="checkbox"
-                  aria-label="เลือกใบเสร็จที่ยังใช้อยู่ทั้งหมด"
-                  title="เลือก/ยกเลิกใบที่ยังใช้อยู่ทั้งหมด (ไม่รวมใบที่ยกเลิก)"
-                  checked={activeIssued.length > 0 && activeIssued.every((b) => selected.has(b.billingId))}
-                  ref={(el) => {
-                    if (el) el.indeterminate = selected.size > 0 && !activeIssued.every((b) => selected.has(b.billingId));
-                  }}
-                  onChange={(e) =>
-                    setSelected(e.target.checked ? new Set(activeIssued.map((b) => b.billingId)) : new Set())
-                  }
-                />
-              </th>
-              <th>เลขที่ใบเสร็จ</th>
-              <th>วันที่</th>
-              <th>ลูกค้า</th>
-              <th>ที่มา</th>
-              <th className="num" style={{ textAlign: "right" }}>ยอดรวม</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {!list.isLoading && issued.length === 0 && (
+        <div style={{ overflowX: "auto", marginTop: "0.75rem" }}>
+          <table className="app-table" style={{ width: "100%" }}>
+            <thead>
               <tr>
-                <td colSpan={7} style={{ textAlign: "center", padding: "1.5rem", color: "#64748b" }}>
-                  ยังไม่มีใบเสร็จรับเงิน
-                </td>
-              </tr>
-            )}
-            {issued.map((b) => (
-              <tr key={b.billingId} style={selected.has(b.billingId) ? { background: "#eff6ff" } : undefined}>
-                <td className="text-center">
+                <th style={{ width: "32px" }} className="text-center">
                   <input
                     type="checkbox"
-                    aria-label={`เลือกใบเสร็จ ${b.receiptNumber}`}
-                    checked={selected.has(b.billingId)}
+                    aria-label="เลือกใบเสร็จที่ยังใช้อยู่ทั้งหมด"
+                    title="เลือก/ยกเลิกใบที่ยังใช้อยู่ทั้งหมด (ไม่รวมใบที่ยกเลิก)"
+                    checked={activeShown.length > 0 && activeShown.every((b) => selected.has(b.billingId))}
+                    ref={(el) => {
+                      if (el) el.indeterminate = selected.size > 0 && !activeShown.every((b) => selected.has(b.billingId));
+                    }}
                     onChange={(e) =>
-                      setSelected((prev) => {
-                        const next = new Set(prev);
-                        if (e.target.checked) next.add(b.billingId);
-                        else next.delete(b.billingId);
-                        return next;
-                      })
+                      setSelected(e.target.checked ? new Set(activeShown.map((b) => b.billingId)) : new Set())
                     }
                   />
-                </td>
-                <td style={{ fontFamily: "ui-monospace", fontWeight: 600 }}>
-                  <span style={b.status === "void" ? { textDecoration: "line-through", color: "#94a3b8" } : undefined}>
-                    {b.receiptNumber}
-                  </span>
-                  {b.status === "void" && (
-                    <span style={{ marginLeft: "0.5rem", fontSize: "0.6875rem", color: "#991b1b", fontFamily: "inherit" }}>
-                      ยกเลิก
-                    </span>
-                  )}
-                </td>
-                <td>{b.receiptDate ? formatDate(b.receiptDate) : "—"}</td>
-                <td>{b.customerNameSnapshot || "—"}</td>
-                <td>
-                  {b.docKind === "receipt" ? (
-                    <span style={{ color: "#64748b" }}>ออกโดยตรง</span>
-                  ) : (
-                    <Link href={`/billings/${b.billingId}`} style={{ color: "#2563eb", fontFamily: "ui-monospace" }}>
-                      {b.docNumber}
-                    </Link>
-                  )}
-                </td>
-                <td className="num" style={{ textAlign: "right" }}>{formatTHB(b.grandTotal)}</td>
-                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                  {/* SALE-14: โหมดแยกที่ยังไม่มีใบกำกับคู่ (ออกไม่ได้ตอนสร้าง / ยกเลิกไปเพื่อแก้) */}
-                  {b.docKind === "receipt" &&
-                    b.status !== "void" &&
-                    b.taxDocMode === "separate" &&
-                    b.vatAmount > 0 &&
-                    tiList.isSuccess &&
-                    !issuedTiBySource.has(b.billingId) && (
-                      <button
-                        type="button"
-                        className="app-btn app-btn-primary app-btn-sm"
-                        style={{ marginRight: "0.375rem" }}
-                        disabled={issueTiMut.isPending}
-                        onClick={() => handleIssueTi(b.billingId)}
-                        title="ใบเสร็จนี้มี VAT แต่ยังไม่มีใบกำกับภาษีคู่ — ออกลงวันที่เดียวกับใบเสร็จ"
-                      >
-                        {issuingTiId === b.billingId ? "กำลังออก…" : "ออกใบกำกับภาษีคู่"}
-                      </button>
-                    )}
-                  {/* SALE-13: ใบเสร็จรับเงิน/ใบกำกับภาษี แก้ไม่ได้ — ต้องยกเลิกแล้วออกใหม่ */}
-                  {b.status !== "void" && b.taxDocMode === "combined" && (
-                    <span
-                      style={{ marginRight: "0.375rem", fontSize: "0.75rem", color: "#64748b" }}
-                      title="ใบเสร็จรับเงิน/ใบกำกับภาษี แก้ไขไม่ได้ — ยกเลิก (ระบุเหตุผล) แล้วออกใบใหม่ หรือออกใบลด/เพิ่มหนี้"
-                    >
-                      🔒 ใบกำกับภาษี
-                    </span>
-                  )}
-                  {/* SALE-02: แก้มูลค่าใบเสร็จ/ใบกำกับ (โหมดรวม) หลังออก → ใบลด/เพิ่มหนี้ */}
-                  {b.docKind === "receipt" && b.status !== "void" && b.taxDocMode === "combined" && (
-                    <Link
-                      href={`/credit-notes/new?kind=credit&sourceType=receipt&sourceId=${encodeURIComponent(b.billingId)}`}
-                      className="app-btn app-btn-secondary app-btn-sm"
-                      style={{ marginRight: "0.375rem" }}
-                    >
-                      ↩️ ลด/เพิ่มหนี้
-                    </Link>
-                  )}
-                  {b.docKind === "receipt" && b.status !== "void" && b.taxDocMode !== "combined" && (
-                    <Link
-                      href={`/receipts/${b.billingId}/edit`}
-                      className="app-btn app-btn-secondary app-btn-sm"
-                      style={{ marginRight: "0.375rem" }}
-                    >
-                      ✏️ แก้ไข
-                    </Link>
-                  )}
-                  {/* SALE-19: ใบเสร็จจากใบวางบิลแก้ไม่ได้ (ใบที่ลูกค้าถือต้องไม่เปลี่ยน) → ยกเลิก แล้วแก้ใบวางบิล + ออกใหม่ */}
-                  {b.docKind !== "receipt" && b.status !== "void" && (
-                    <button
-                      type="button"
-                      className="app-btn app-btn-ghost app-btn-sm"
-                      style={{ color: "#dc2626", marginRight: "0.375rem" }}
-                      disabled={voidBillingReceiptMut.isPending}
-                      onClick={() => handleVoidBillingReceipt(b.billingId, b.receiptNumber, b.docNumber)}
-                      title="ยกเลิกใบเสร็จนี้เพื่อแก้ใบวางบิล แล้วออกใบเสร็จใหม่ (เลขเดิมเก็บเป็นยกเลิก)"
-                    >
-                      ยกเลิกใบเสร็จ
-                    </button>
-                  )}
-                  {/* SALE-17b: ใบเสร็จออกตรงที่ยกเลิก (ไม่ใช่แถวกันเลข) → ออกใบใหม่แทน อ้างเลขเดิม */}
-                  {b.docKind === "receipt" && b.status === "void" && b.grandTotal > 0 && (
-                    <Link
-                      href={`/receipts/new?replaces=${encodeURIComponent(b.billingId)}`}
-                      className="app-btn app-btn-secondary app-btn-sm"
-                      style={{ marginRight: "0.375rem" }}
-                      title={b.voidReason ? `ยกเลิกเพราะ: ${b.voidReason}` : undefined}
-                    >
-                      ออกใบใหม่แทน
-                    </Link>
-                  )}
-                  {b.docKind === "receipt" && b.status !== "void" && (
-                    <button
-                      type="button"
-                      className="app-btn app-btn-ghost app-btn-sm"
-                      style={{ color: "#dc2626", marginRight: "0.375rem" }}
-                      disabled={voidMut.isPending}
-                      onClick={() => handleVoid(b.billingId, b.receiptNumber, vatRegistered && b.isVat && b.vatAmount > 0)}
-                    >
-                      ยกเลิก
-                    </button>
-                  )}
-                  <a
-                    href={`/documents/receipt/${b.billingId}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="app-btn app-btn-secondary app-btn-sm"
-                  >
-                    📄 พิมพ์
-                  </a>
-                </td>
+                </th>
+                <th>วันที่</th>
+                <th>เลขที่ใบเสร็จ</th>
+                <th>ลูกค้า</th>
+                <th className="text-right">ยอดรวม</th>
+                <th>สถานะ</th>
+                <th style={{ width: "48px" }} aria-label="เมนู"></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {!list.isLoading && shown.length === 0 && (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: "center", padding: "1.5rem", color: "#64748b" }}>
+                    {q ? `ไม่พบใบเสร็จที่ตรงกับ “${q}”` : "ยังไม่มีใบเสร็จรับเงิน"}
+                  </td>
+                </tr>
+              )}
+              {paged.pageRows.map((b) => {
+                const st = receiptStatus(b);
+                return (
+                  <tr
+                    key={b.billingId}
+                    className={b.status === "void" ? "doc-row-void" : undefined}
+                    style={selected.has(b.billingId) ? { background: "#eff6ff" } : undefined}
+                  >
+                    <td className="text-center">
+                      <input
+                        type="checkbox"
+                        aria-label={`เลือกใบเสร็จ ${b.receiptNumber}`}
+                        checked={selected.has(b.billingId)}
+                        onChange={(e) =>
+                          setSelected((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.add(b.billingId);
+                            else next.delete(b.billingId);
+                            return next;
+                          })
+                        }
+                      />
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>{b.receiptDate ? formatDate(b.receiptDate) : "—"}</td>
+                    <td>
+                      <a href={`/documents/receipt/${b.billingId}`} target="_blank" rel="noopener noreferrer" className="doc-no">
+                        {b.receiptNumber}
+                      </a>
+                      <span className="doc-sub">
+                        {b.docKind === "receipt" ? "ออกโดยตรง" : `จากใบวางบิล ${b.docNumber}`}
+                        {b.taxDocMode === "combined" && b.status !== "void" ? " · ใบเสร็จ/ใบกำกับภาษี" : ""}
+                      </span>
+                    </td>
+                    <td>{b.customerNameSnapshot || "—"}</td>
+                    <td className="text-right">
+                      <span className="doc-amount">{formatTHB(b.grandTotal)}</span>
+                    </td>
+                    <td>
+                      <StatusMenu
+                        label={st.label}
+                        tone={st.tone}
+                        busy={busyId === b.billingId}
+                        ariaLabel={`สถานะใบเสร็จ ${b.receiptNumber}: ${st.label} — จัดการ`}
+                        items={receiptActions(b)}
+                      />
+                      {b.status === "void" && b.voidReason && (
+                        <span
+                          className="doc-sub"
+                          title={b.voidReason}
+                          style={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                        >
+                          {b.voidReason}
+                        </span>
+                      )}
+                    </td>
+                    <td className="text-right">
+                      <RowMoreMenu ariaLabel={`เมนูเพิ่มเติม ${b.receiptNumber}`} items={receiptMore(b)} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ padding: "0 1rem 1rem" }}>
+          <Pager {...paged} />
+        </div>
       </div>
     </div>
   );

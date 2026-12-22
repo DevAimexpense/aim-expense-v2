@@ -223,6 +223,7 @@ async function deleteDraftPairedTaxInvoices(
 ): Promise<void> {
   for (const ti of drafts) {
     if (ti.Status !== "draft") continue;
+    if (ti.DocNumber) continue; // TI-RESET: ร่างที่ถือเลขอยู่ ห้ามลบ (เลขต้องคงในลำดับ)
     await sheets.deleteById(SHEET_TABS.TAX_INVOICES, "TaxInvoiceID", ti.TaxInvoiceID);
     await sheets.deleteRowsWhere(SHEET_TABS.TAX_INVOICE_LINES, "TaxInvoiceID", ti.TaxInvoiceID);
     // SALE-18: ร่างไม่มีเลข/ไม่มีผลภาษี แต่ต้องมี trail เหมือนลบผ่าน taxInvoice.delete
@@ -347,7 +348,26 @@ export const billingRouter = router({
         return (b.CreatedAt || "").localeCompare(a.CreatedAt || "");
       });
 
-      return filtered.map(shapeHeader);
+      // DOC-LIST: เมนูสถานะในหน้ารายการต้องรู้ว่าแก้ได้ไหม + ใบกำกับที่ผูก (เก็บเงินใบที่มี VAT ทำที่ใบกำกับ)
+      // ใช้กติกาเดียวกับ update (billingEditBlockReason) — แท็บใบกำกับอ่านจาก cache
+      const tis = input?.kind === "receipt" ? [] : await sheets.getAll(SHEET_TABS.TAX_INVOICES).catch(() => []);
+      const tiBySource = new Map<string, Record<string, string>>();
+      for (const t of tis) {
+        if (!t.SourceBillingID || t.Status === "void") continue;
+        const prev = tiBySource.get(t.SourceBillingID);
+        if (!prev || (prev.Status !== "issued" && t.Status === "issued")) tiBySource.set(t.SourceBillingID, t);
+      }
+
+      return filtered.map((r) => {
+        const ti = tiBySource.get(r.BillingID);
+        return {
+          ...shapeHeader(r),
+          editBlockReason: billingEditBlockReason(r, tis),
+          linkedTaxInvoiceId: ti?.TaxInvoiceID || "",
+          linkedTaxInvoiceNo: ti?.DocNumber || "",
+          linkedTaxInvoiceStatus: (ti?.Status || "") as "" | "draft" | "issued",
+        };
+      });
     }),
 
   getById: featureProcedure("revenueModule")

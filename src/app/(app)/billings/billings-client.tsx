@@ -2,11 +2,24 @@
 
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { roundMoney } from "@/lib/money";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
 import { formatDate, todayBangkok } from "@/lib/utils/date";
+import {
+  ListSearch,
+  Pager,
+  ReasonDialog,
+  RowMoreMenu,
+  StatusMenu,
+  matchesSearch,
+  usePaged,
+  formatTHB,
+  type MenuAction,
+  type StatusTone,
+} from "@/components/documents/doc-list-kit";
+import { RecordBillingPaymentModal } from "./[id]/billing-payment-modal";
 
 type Status = "draft" | "sent" | "partial" | "paid" | "void";
 
@@ -52,8 +65,59 @@ function isOverdue(dueDate: string, status: Status, balance: number): boolean {
   return dueDate < todayBangkok();
 }
 
+type BillingRow = {
+  billingId: string;
+  docNumber: string;
+  docDate: string;
+  dueDate: string;
+  customerId: string;
+  customerNameSnapshot: string;
+  customerTaxIdSnapshot: string;
+  projectName: string;
+  status: Status;
+  isVat: boolean;
+  subtotal: number;
+  grandTotal: number;
+  paidAmount: number;
+  balance: number;
+  whtPercent: number;
+  whtCertUrl: string;
+  pdfUrl: string;
+  receiptNumber: string;
+  docKind: "billing" | "receipt";
+  editBlockReason: string | null;
+  linkedTaxInvoiceId: string;
+  linkedTaxInvoiceNo: string;
+  linkedTaxInvoiceStatus: "" | "draft" | "issued";
+};
+
+function billingDisplayStatus(b: BillingRow): { label: string; tone: StatusTone } {
+  switch (b.status) {
+    case "draft":
+      return { label: "ร่าง", tone: "neutral" };
+    case "sent":
+      return isOverdue(b.dueDate, b.status, b.balance) ? { label: "เกินกำหนด", tone: "danger" } : { label: "รอรับเงิน", tone: "info" };
+    case "partial":
+      return isOverdue(b.dueDate, b.status, b.balance) ? { label: "รับบางส่วน · เกินกำหนด", tone: "danger" } : { label: "รับบางส่วน", tone: "warn" };
+    case "paid":
+      return { label: "ชำระครบ", tone: "success" };
+    default:
+      return { label: "ยกเลิก", tone: "muted" };
+  }
+}
+
 export function BillingsClient({ entityType = "company" }: { entityType?: string }) {
   const isPersonal = entityType === "personal";
+  const utils = trpc.useUtils();
+  const orgQuery = trpc.org.get.useQuery();
+  const sendMut = trpc.billing.send.useMutation();
+  const voidMut = trpc.billing.void.useMutation();
+  const [q, setQ] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "void" | "pay"; row: BillingRow } | null>(null);
   const [statusFilter, setStatusFilter] = useState<Status | "all">("all");
   const [customerFilter, setCustomerFilter] = useState<string>("all");
   const [from, setFrom] = useState("");
@@ -74,7 +138,152 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
     enabled: shouldLoadCustomers,
   });
   const customers = customersQuery.data || [];
-  const rows = listQuery.data || [];
+  const allRows = useMemo(() => (listQuery.data || []) as BillingRow[], [listQuery.data]);
+  const rows = useMemo(
+    () =>
+      allRows.filter((b) =>
+        matchesSearch(q, b.docNumber, b.customerNameSnapshot, b.customerTaxIdSnapshot, b.projectName, b.receiptNumber, formatTHB(b.grandTotal)),
+      ),
+    [allRows, q],
+  );
+  const paged = usePaged(rows, `${statusFilter}|${customerFilter}|${from}|${to}|${q}`);
+
+  // เอกสารรับเงินตามตั้งค่าองค์กร — กติกาเดียวกับหน้ารายละเอียดใบวางบิล
+  const vatRegistered = orgQuery.data?.vatRegistered ?? true;
+  const combined = orgQuery.data?.receiptMode === "combined";
+  const canTaxInvoiceOf = (b: BillingRow) => vatRegistered && b.isVat;
+  const canReceiptOf = (b: BillingRow) => !canTaxInvoiceOf(b) || !combined;
+
+  const refresh = (id?: string) => {
+    utils.billing.list.invalidate();
+    if (id) utils.billing.getById.invalidate({ billingId: id });
+  };
+
+  const handleSend = async (b: BillingRow) => {
+    if (!confirm(`ส่งใบวางบิล ${b.docNumber}?`)) return;
+    setError(null);
+    setNotice(null);
+    setBusyId(b.billingId);
+    try {
+      await sendMut.mutateAsync({ billingId: b.billingId });
+      setNotice(`ส่งใบวางบิล ${b.docNumber} แล้ว`);
+      refresh(b.billingId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const submitVoid = async (b: BillingRow, reason: string) => {
+    setDialogError(null);
+    try {
+      await voidMut.mutateAsync({ billingId: b.billingId, reason: reason || undefined });
+      setDialog(null);
+      setNotice(`ยกเลิกใบวางบิล ${b.docNumber} แล้ว`);
+      refresh(b.billingId);
+    } catch (e) {
+      setDialogError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+    }
+  };
+
+  const openDialog = (kind: "void" | "pay", row: BillingRow) => {
+    setDialogError(null);
+    setDialog({ kind, row });
+  };
+
+  const statusActions = (b: BillingRow): MenuAction[] => {
+    if (b.status === "void") return [];
+    const items: MenuAction[] = [];
+    const canTi = canTaxInvoiceOf(b);
+    if (b.status === "draft") {
+      items.push({ key: "send", icon: "✉️", label: "ส่งให้ลูกค้า", hint: "เปลี่ยนเป็นรอรับเงิน", onSelect: () => handleSend(b) });
+    }
+    if ((b.status === "sent" || b.status === "partial") && b.balance > 0) {
+      if (!canTi) {
+        items.push({
+          key: "pay",
+          icon: "💰",
+          label: "เก็บเงิน",
+          hint: `คงค้าง ${formatTHB(b.balance)}`,
+          onSelect: () => openDialog("pay", b),
+        });
+      } else if (b.linkedTaxInvoiceStatus === "issued") {
+        items.push({
+          key: "pay",
+          icon: "💰",
+          label: "เก็บเงิน",
+          hint: `บันทึกที่ใบกำกับภาษี ${b.linkedTaxInvoiceNo}`,
+          href: `/tax-invoices/${b.linkedTaxInvoiceId}`,
+        });
+      } else {
+        items.push({
+          key: "pay",
+          icon: "💰",
+          label: combined ? "ออกใบเสร็จรับเงิน/ใบกำกับภาษี" : "ออกใบกำกับภาษีเพื่อเก็บเงิน",
+          hint: b.linkedTaxInvoiceId ? `มีร่าง ${b.linkedTaxInvoiceNo || "ใบกำกับ"} อยู่แล้ว` : "ใบที่มี VAT บันทึกรับเงินที่ใบกำกับภาษี",
+          href: b.linkedTaxInvoiceId ? `/tax-invoices/${b.linkedTaxInvoiceId}` : `/tax-invoices/new?fromBilling=${b.billingId}`,
+        });
+      }
+    }
+    if (b.status === "paid") {
+      if (b.receiptNumber) {
+        items.push({
+          key: "receipt",
+          icon: "🧾",
+          label: `พิมพ์ใบเสร็จ ${b.receiptNumber}`,
+          href: `/documents/receipt/${b.billingId}`,
+          external: true,
+        });
+      } else if (canReceiptOf(b)) {
+        items.push({ key: "receipt", icon: "🧾", label: "ออกใบเสร็จรับเงิน", hint: "ยืนยันวันที่ในหน้ารายละเอียด", href: `/billings/${b.billingId}` });
+      }
+    }
+    if (canTi && b.status !== "draft" && !b.linkedTaxInvoiceId) {
+      items.push({
+        key: "ti",
+        icon: "🧮",
+        label: combined ? "ออกใบเสร็จรับเงิน/ใบกำกับภาษี" : "ออกใบกำกับภาษี",
+        href: `/tax-invoices/new?fromBilling=${b.billingId}`,
+      });
+    }
+    // แก้ไข (= รีเซ็ตของใบวางบิล) — กติกาเดียวกับ server (SALE-19/20)
+    const editReason = !b.customerId ? "รายการนี้ไม่มีข้อมูลลูกค้า — แก้ไขไม่ได้" : b.editBlockReason;
+    items.push({
+      key: "edit",
+      icon: "✏️",
+      label: "แก้ไข",
+      disabledReason: editReason || undefined,
+      href: `/billings/${b.billingId}/edit`,
+    });
+    if (b.status !== "paid") {
+      items.push(
+        { key: "d", divider: true },
+        { key: "void", icon: "⛔", label: "ยกเลิกใบวางบิล", danger: true, onSelect: () => openDialog("void", b) },
+      );
+    }
+    return items;
+  };
+
+  const moreActions = (b: BillingRow): MenuAction[] => {
+    const items: MenuAction[] = [
+      { key: "view", icon: "👁", label: "ดูรายละเอียด", href: `/billings/${b.billingId}` },
+      { key: "print", icon: "🖨", label: "พิมพ์ / ดาวน์โหลด PDF", href: `/documents/billing/${b.billingId}`, external: true },
+    ];
+    if (b.pdfUrl) items.push({ key: "drive", icon: "📁", label: "เปิดไฟล์ใน Google Drive", href: b.pdfUrl, external: true });
+    if (b.linkedTaxInvoiceId) {
+      items.push({
+        key: "ti",
+        icon: "🧮",
+        label: `ใบกำกับภาษี ${b.linkedTaxInvoiceNo || "(ร่าง)"}`,
+        href: `/tax-invoices/${b.linkedTaxInvoiceId}`,
+      });
+    }
+    if (b.receiptNumber) {
+      items.push({ key: "rc", icon: "🧾", label: `ใบเสร็จ ${b.receiptNumber}`, href: `/documents/receipt/${b.billingId}`, external: true });
+    }
+    return items;
+  };
 
   useEffect(() => {
     if (!listQuery.isLoading && !shouldLoadCustomers) {
@@ -91,22 +300,15 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
       return next;
     });
   };
+  const allChecked = rows.length > 0 && rows.every((b) => selected.has(b.billingId));
+  const someChecked = selected.size > 0 && !allChecked;
   const toggleSelectAll = () => {
-    if (selected.size === rows.length && rows.length > 0) {
-      setSelected(new Set());
-    } else {
-      setSelected(new Set(rows.map((b) => b.billingId)));
-    }
+    if (allChecked) setSelected(new Set());
+    else setSelected(new Set(rows.map((b) => b.billingId)));
   };
-  const allChecked = rows.length > 0 && selected.size === rows.length;
-  const someChecked = selected.size > 0 && selected.size < rows.length;
-
-
-  const formatTHB = (n: number) =>
-    n.toLocaleString("th-TH", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
+  const outstanding = rows
+    .filter((b) => b.status === "sent" || b.status === "partial")
+    .reduce((sum, b) => sum + b.balance, 0);
 
   return (
     <div className="app-page">
@@ -135,19 +337,32 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
         )}
       </div>
 
-      <div
-        className="app-filter-row"
-        style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}
-      >
+      {error && <div className="app-error-msg">{error}</div>}
+      {notice && (
+        <div
+          className="app-card"
+          style={{ marginBottom: "1rem", background: "#f0fdf4", color: "#166534", fontSize: "0.875rem", padding: "0.75rem 1rem" }}
+        >
+          {notice}
+        </div>
+      )}
+
+      <div className="doc-list-toolbar">
+        <ListSearch
+          value={q}
+          onChange={setQ}
+          placeholder={isPersonal ? "ค้นหาเลขที่ ผู้จ่าย โครงการ" : "ค้นหาเลขที่ ลูกค้า โครงการ เลขใบเสร็จ"}
+        />
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as Status | "all")}
           className="app-select"
           style={{ minWidth: "140px" }}
+          aria-label="กรองสถานะ"
         >
           <option value="all">สถานะ: ทั้งหมด</option>
           <option value="draft">{STATUS_LABEL.draft}</option>
-          <option value="sent">{STATUS_LABEL.sent}</option>
+          <option value="sent">รอรับเงิน</option>
           <option value="partial">{STATUS_LABEL.partial}</option>
           <option value="paid">{STATUS_LABEL.paid}</option>
           <option value="void">{STATUS_LABEL.void}</option>
@@ -159,36 +374,31 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
           onFocus={() => setShouldLoadCustomers(true)}
           className="app-select"
           style={{ minWidth: "200px" }}
+          aria-label={isPersonal ? "กรองผู้จ่าย" : "กรองลูกค้า"}
         >
-          <option value="all">ลูกค้า: ทั้งหมด</option>
-          {customersQuery.isLoading && shouldLoadCustomers && (
-            <option disabled>กำลังโหลด...</option>
-          )}
+          <option value="all">{isPersonal ? "ผู้จ่าย" : "ลูกค้า"}: ทั้งหมด</option>
+          {customersQuery.isLoading && shouldLoadCustomers && <option disabled>กำลังโหลด...</option>}
           {customers.map((c) => (
             <option key={c.customerId} value={c.customerId}>
               {c.customerName}
             </option>
           ))}
         </select>
-        <DateInput
-          value={from}
-          onChange={(v) => setFrom(v)}
-          className="app-input"
-          style={{ maxWidth: "180px" }}
-        />
-        <DateInput
-          value={to}
-          onChange={(v) => setTo(v)}
-          className="app-input"
-          style={{ maxWidth: "180px" }}
-        />
+        <DateInput value={from} onChange={(v) => setFrom(v)} className="app-input" style={{ maxWidth: "170px" }} />
+        <span style={{ color: "#94a3b8" }}>–</span>
+        <DateInput value={to} onChange={(v) => setTo(v)} className="app-input" style={{ maxWidth: "170px" }} />
+        {rows.length > 0 && (
+          <span className="doc-list-summary">
+            {rows.length.toLocaleString("th-TH")} ใบ · ค้างรับ <strong>{formatTHB(outstanding)}</strong> บาท
+          </span>
+        )}
       </div>
 
       {/* BULK-01: ดาวน์โหลดหลายใบ — ZIP หรือรวม PDF เดียว (สร้างในหน้าเดียว ไม่เปิด popup) */}
       <BulkDownloadBar
         kind="billing"
         label="ใบวางบิล-ใบแจ้งหนี้"
-        items={rows
+        items={allRows
           .filter((r) => selected.has(r.billingId))
           .map((r) => ({ id: r.billingId, name: r.docNumber || r.billingId }))}
         onClear={() => setSelected(new Set())}
@@ -196,7 +406,7 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
 
       {listQuery.isLoading ? (
         <LoadingSkeleton />
-      ) : rows.length === 0 ? (
+      ) : allRows.length === 0 ? (
         <div className="app-card">
           <div className="app-empty">
             <div className="app-empty-icon">{isPersonal ? "💰" : "🧾"}</div>
@@ -222,113 +432,156 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
             )}
           </div>
         </div>
-      ) : (
-        <div className="app-table-wrap">
-          <table className="app-table">
-            <thead>
-              <tr>
-                <th style={{ width: "32px" }} className="text-center">
-                  <input
-                    type="checkbox"
-                    checked={allChecked}
-                    ref={(el) => {
-                      if (el) el.indeterminate = someChecked;
-                    }}
-                    onChange={toggleSelectAll}
-                  />
-                </th>
-                <th>เลขเอกสาร</th>
-                <th>วันที่</th>
-                <th>{isPersonal ? "ผู้จ่าย" : "ลูกค้า"}</th>
-                <th>โครงการ</th>
-                <th className="text-center">สถานะ</th>
-                <th className="text-right">ยอดรวม</th>
-                <th className="text-right">รับแล้ว</th>
-                <th className="text-right">คงค้าง</th>
-                <th className="text-center"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((b) => {
-                const overdue = isOverdue(b.dueDate, b.status, b.balance);
-                const isChecked = selected.has(b.billingId);
-                return (
-                  <tr key={b.billingId}>
-                    <td className="text-center">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleSelect(b.billingId)}
-                      />
-                    </td>
-                    <td className="mono" style={{ fontWeight: 600 }}>
-                      {b.docNumber}
-                    </td>
-                    <td>
-                      <div>{formatDate(b.docDate)}</div>
-                      <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                        ครบ {formatDate(b.dueDate)}
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>
-                        {b.customerNameSnapshot}
-                      </div>
-                      {b.customerTaxIdSnapshot && (
-                        <div
-                          style={{
-                            fontSize: "0.75rem",
-                            color: "#64748b",
-                            fontFamily: "ui-monospace",
-                          }}
-                        >
-                          {b.customerTaxIdSnapshot}
-                        </div>
-                      )}
-                    </td>
-                    <td>{b.projectName || "-"}</td>
-                    <td className="text-center">
-                      <BillingStatusBadge status={b.status} />
-                      {overdue && (
-                        <div
-                          style={{
-                            fontSize: "0.6875rem",
-                            color: "#c2410c",
-                            marginTop: "0.125rem",
-                          }}
-                        >
-                          ⚠️ เกินกำหนด
-                        </div>
-                      )}
-                    </td>
-                    <td className="text-right num">
-                      {formatTHB(b.grandTotal)}
-                    </td>
-                    <td className="text-right num">
-                      {formatTHB(b.paidAmount)}
-                    </td>
-                    <td className="text-right num">{formatTHB(b.balance)}</td>
-                    <td className="text-center">
-                      <Link
-                        href={`/billings/${b.billingId}`}
-                        className="app-btn app-btn-ghost app-btn-sm"
-                      >
-                        ดู →
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      ) : rows.length === 0 ? (
+        <div className="app-card">
+          <div className="app-empty">
+            <p className="app-empty-title">ไม่พบใบที่ตรงกับ “{q}”</p>
+            <button type="button" className="app-btn app-btn-secondary" onClick={() => setQ("")}>
+              ล้างคำค้นหา
+            </button>
+          </div>
         </div>
+      ) : (
+        <>
+          <div className="app-table-wrap">
+            <table className="app-table">
+              <thead>
+                <tr>
+                  <th style={{ width: "32px" }} className="text-center">
+                    <input
+                      type="checkbox"
+                      checked={allChecked}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someChecked;
+                      }}
+                      onChange={toggleSelectAll}
+                      aria-label="เลือกทั้งหมด"
+                    />
+                  </th>
+                  <th>วันที่</th>
+                  <th>เลขที่</th>
+                  <th>{isPersonal ? "ผู้จ่าย" : "ลูกค้า"}</th>
+                  <th className="text-right">ยอดรวม</th>
+                  <th>สถานะ</th>
+                  <th style={{ width: "48px" }} aria-label="เมนู"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {paged.pageRows.map((b) => {
+                  const st = billingDisplayStatus(b);
+                  const isChecked = selected.has(b.billingId);
+                  return (
+                    <tr
+                      key={b.billingId}
+                      className={b.status === "void" ? "doc-row-void" : undefined}
+                      style={isChecked ? { background: "#eff6ff" } : undefined}
+                    >
+                      <td className="text-center">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelect(b.billingId)}
+                          aria-label={`เลือก ${b.docNumber}`}
+                        />
+                      </td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        {formatDate(b.docDate)}
+                        {b.dueDate && b.status !== "void" && b.status !== "paid" && (
+                          <span className="doc-sub">ครบ {formatDate(b.dueDate)}</span>
+                        )}
+                      </td>
+                      <td>
+                        <Link href={`/billings/${b.billingId}`} className="doc-no">
+                          {b.docNumber}
+                        </Link>
+                        {b.projectName && <span className="doc-sub">{b.projectName}</span>}
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{b.customerNameSnapshot}</div>
+                        {b.customerTaxIdSnapshot && (
+                          <span className="doc-sub doc-sub-mono">{b.customerTaxIdSnapshot}</span>
+                        )}
+                      </td>
+                      <td className="text-right">
+                        <span className="doc-amount">{formatTHB(b.grandTotal)}</span>
+                        {b.status === "partial" && (
+                          <span className="doc-sub">คงค้าง {formatTHB(b.balance)}</span>
+                        )}
+                      </td>
+                      <td>
+                        <StatusMenu
+                          label={st.label}
+                          tone={st.tone}
+                          busy={busyId === b.billingId}
+                          ariaLabel={`สถานะ ${b.docNumber}: ${st.label} — เปลี่ยนสถานะ`}
+                          items={statusActions(b)}
+                        />
+                        {b.receiptNumber && (
+                          <span className="doc-sub">ใบเสร็จ {b.receiptNumber}</span>
+                        )}
+                        {!b.receiptNumber && b.linkedTaxInvoiceNo && (
+                          <span className="doc-sub">
+                            ใบกำกับ {b.linkedTaxInvoiceNo}
+                            {b.linkedTaxInvoiceStatus === "draft" ? " (กำลังแก้ไข)" : ""}
+                          </span>
+                        )}
+                      </td>
+                      <td className="text-right">
+                        <RowMoreMenu ariaLabel={`เมนูเพิ่มเติม ${b.docNumber}`} items={moreActions(b)} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pager {...paged} />
+        </>
+      )}
+
+      {dialog?.kind === "void" && (
+        <ReasonDialog
+          title={`ยกเลิกใบวางบิล ${dialog.row.docNumber}`}
+          description={
+            dialog.row.status === "partial"
+              ? `ใบนี้รับเงินแล้ว ${formatTHB(dialog.row.paidAmount)} บาท — ระบุเหตุผลและการจัดการเงินที่รับไว้ (เช่น คืนลูกค้าแล้ว / โอนไปใบวางบิลใหม่)`
+              : "เลขที่ยกเลิกจะคงอยู่ในลำดับ ไม่นำกลับมาใช้"
+          }
+          placeholder={dialog.row.status === "partial" ? "เช่น คืนเงินลูกค้าแล้ว" : "เช่น ลูกค้ายกเลิกงาน"}
+          confirmLabel="ยืนยันยกเลิก"
+          danger
+          optional={dialog.row.status !== "partial"}
+          busy={voidMut.isPending}
+          error={dialogError}
+          onConfirm={(reason) => submitVoid(dialog.row, reason)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "pay" && (
+        <RecordBillingPaymentModal
+          billingId={dialog.row.billingId}
+          docNumber={dialog.row.docNumber}
+          customerName={dialog.row.customerNameSnapshot}
+          subtotal={dialog.row.subtotal}
+          balance={dialog.row.balance}
+          paidAmount={dialog.row.paidAmount}
+          whtPercent={dialog.row.whtPercent}
+          existingWhtCertUrl={dialog.row.whtCertUrl}
+          onClose={() => setDialog(null)}
+          onSuccess={() => {
+            const row = dialog.row;
+            setDialog(null);
+            setNotice(`บันทึกรับเงินใบ ${row.docNumber} แล้ว`);
+            refresh(row.billingId);
+          }}
+        />
       )}
 
       {showQuickIncome && (
         <QuickIncomeModal
           payers={Array.from(
             new Map(
-              rows
+              allRows
                 .filter((r) => (r.customerNameSnapshot || "").trim())
                 .map((r) => [
                   r.customerNameSnapshot.trim(),

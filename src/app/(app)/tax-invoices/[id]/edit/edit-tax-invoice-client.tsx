@@ -41,8 +41,9 @@ export function EditTaxInvoiceClient({
             <div className="app-empty-icon">🔒</div>
             <p className="app-empty-title">แก้ไขไม่ได้</p>
             <p className="app-empty-desc">
-              สถานะปัจจุบัน: {detail.data.header.status} — แก้ไขได้เฉพาะ draft
-              (ใบที่ออกเลขแล้วจะ lock ตามประมวลรัษฎากร)
+              {detail.data.header.status === "issued"
+                ? "ใบนี้ออกเลขแล้ว — กด “รีเซ็ตเพื่อแก้ไข” ที่หน้ารายละเอียดหรือที่สถานะในหน้ารายการก่อน (ใช้เลขเดิม)"
+                : "ใบนี้ถูกยกเลิกแล้ว — แก้ไขไม่ได้"}
             </p>
             <Link
               href={`/tax-invoices/${taxInvoiceId}`}
