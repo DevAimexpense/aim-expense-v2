@@ -1888,6 +1888,13 @@ export const billingRouter = router({
       ].filter(Boolean);
       const paymentNoteEntry = noteParts.join(" · ");
 
+      // R2-01: ตรวจเหมือนรับเงินใบกำกับ (PRE-01) — ใบวางบิลไม่มี VAT / รายรับบุคคล
+      // ตรวจเฉพาะวันรับงวดนี้ (เป็นการรับเพิ่ม ไม่ได้แก้งวดก่อน — งวดก่อนอยู่ในเดือนที่ปิดแล้วยังรับงวดถัดไปได้)
+      if (input.paidDate > todayBangkok()) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "วันที่รับชำระต้องไม่เป็นวันในอนาคต" });
+      }
+      await assertPeriodOpen(ctx.org.orgId, input.paidDate, "บันทึกการรับชำระ"); // CTRL-01
+
       const sheets = await getSheetsService(ctx.org.orgId);
       await ensureTabsCached(sheets, ctx.org.orgId); // คอลัมน์ PaymentNote ในชีตเก่า
       // lock ต่อเอกสาร + อ่าน PaidAmount สด (ไม่ใช้ cache 90 วิ) — กดซ้ำ/2 คนพร้อมกันต้องไม่
