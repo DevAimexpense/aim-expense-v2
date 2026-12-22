@@ -1,5 +1,7 @@
 "use client";
 
+import { appAlert } from "@/components/ui/app-dialog";
+
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
@@ -81,6 +83,10 @@ interface Props {
   initial?: InitialTaxInvoiceData;
   fromBilling?: string | null;
   fromQuotation?: string | null;
+  /** TI-RESET: เหตุผลที่แก้ใบที่ออกแล้ว — บันทึก = ออกใหม่ด้วยเลขเดิมทันที */
+  resetReason?: string;
+  /** TI-RESET: เลขเดิมของใบที่ออกแล้ว (แสดงบนหน้า/ปุ่ม) */
+  reissueNumber?: string;
 }
 
 export function NewTaxInvoiceClient({
@@ -88,6 +94,8 @@ export function NewTaxInvoiceClient({
   initial,
   fromBilling,
   fromQuotation,
+  resetReason,
+  reissueNumber,
 }: Props) {
   const router = useRouter();
   const utils = trpc.useUtils();
@@ -256,10 +264,13 @@ export function NewTaxInvoiceClient({
     };
     try {
       if (mode === "edit" && initial) {
-        await updateMut.mutateAsync({
+        const r = await updateMut.mutateAsync({
           taxInvoiceId: initial.taxInvoiceId,
+          resetReason,
           ...payload,
         });
+        // CTRL-13: แก้ใบในงวด ภ.พ.30 ที่ยื่นไปแล้ว → เตือน (เด้งเฉพาะมีคำเตือน — DLG-01)
+        if (resetReason && r.warning) void appAlert(`บันทึกใบกำกับภาษี ${r.docNumber} แล้ว (เลขเดิม)\n\n⚠️ ${r.warning}`);
         utils.taxInvoice.list.invalidate();
         utils.taxInvoice.getById.invalidate({
           taxInvoiceId: initial.taxInvoiceId,
@@ -310,10 +321,16 @@ export function NewTaxInvoiceClient({
       <div className="app-page-header">
         <div>
           <h1 className="app-page-title">
-            {mode === "edit" ? "✏️ แก้ไขใบกำกับภาษี" : "🧮 สร้างใบกำกับภาษี"}
+            {reissueNumber
+              ? `🔄 รีเซ็ตเพื่อแก้ไข ${reissueNumber}`
+              : mode === "edit"
+                ? "✏️ แก้ไขใบกำกับภาษี"
+                : "🧮 สร้างใบกำกับภาษี"}
           </h1>
           <p className="app-page-subtitle">
-            บันทึกเป็น draft ก่อน — ออกเลข (issue) ในหน้ารายละเอียดเมื่อพร้อม
+            {reissueNumber
+              ? `บันทึกแล้วออกใบใหม่ด้วยเลขเดิม ${reissueNumber} ทันที · วันที่ต้องอยู่ในเดือนเดิม · เหตุผล: ${resetReason || "—"}`
+              : "บันทึกเป็น draft ก่อน — ออกเลข (issue) ในหน้ารายละเอียดเมื่อพร้อม"}
           </p>
         </div>
         <Link href="/tax-invoices" className="app-btn app-btn-secondary">
@@ -740,6 +757,8 @@ export function NewTaxInvoiceClient({
               <>
                 <span className="app-spinner" /> กำลังบันทึก...
               </>
+            ) : reissueNumber ? (
+              `💾 บันทึกและออกใบ (เลขเดิม ${reissueNumber})`
             ) : mode === "edit" ? (
               "💾 บันทึกการแก้ไข"
             ) : (

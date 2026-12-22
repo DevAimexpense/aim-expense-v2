@@ -4,8 +4,8 @@
 //
 // State: draft → issued → void
 // Critical compliance: DocNumber computed AT ISSUE (sequential, no gaps).
-// Once issued, fields locked — void (with reason) or TI-RESET: issued → draft keeping the same
-// DocNumber (Pim 2026-12-22) → edit → issue again with that number.
+// Once issued, fields locked — void (with reason) or TI-RESET: edit in place with a reason and save
+// = re-issued with the same DocNumber at once, no draft step (Pim 2026-12-22, see update).
 //
 // Linkage: SourceBillingID OR SourceQuotationID (optional — direct sale OK)
 // ===========================================
@@ -21,7 +21,7 @@ import {
   SHEET_TABS,
 } from "../services/google-sheets.service";
 import { computeNextDocNumber, withDocNumberLock } from "../lib/doc-number";
-import { withLock } from "../lib/lock";
+import { withLock, withLocks } from "../lib/lock";
 import { invalidateTab } from "../lib/cache";
 import { assertVatAllowed } from "../lib/org-vat";
 import { isDocInScope } from "../lib/doc-scope";
@@ -423,10 +423,22 @@ export const taxInvoiceRouter = router({
     }),
 
   /**
-   * Update a draft tax invoice. Issued/void TIs are locked.
+   * Update a tax invoice.
+   * - ร่าง → แก้ตามปกติ
+   * - TI-RESET (Pim 22/12/2569): ใบที่ออกแล้ว + resetReason → แก้ในที่เดิม บันทึก = ออกใบใหม่ด้วยเลขเดิมทันที
+   *   (ไม่ผ่านร่าง — ไม่ต้องกด "ออกใบอีกครั้ง") · กติกาห้ามเดียวกับปุ่มรีเซ็ต (tiResetBlockReason) + ห้ามย้ายเดือน
+   * - ยกเลิกแล้ว → แก้ไม่ได้
    */
   update: featureProcedure("revenueModule", "manageTaxInvoices")
-    .input(z.object({ taxInvoiceId: z.string() }).merge(TaxInvoiceCreateInput))
+    .input(
+      z
+        .object({
+          taxInvoiceId: z.string(),
+          /** TI-RESET: เหตุผลที่แก้ใบที่ออกเลขแล้ว (บังคับเมื่อใบออกแล้ว) */
+          resetReason: z.string().trim().max(500).optional(),
+        })
+        .merge(TaxInvoiceCreateInput),
+    )
     .mutation(async ({ ctx, input }) => {
       validateDocDate(input.docDate);
       await assertVatAllowed(ctx.org.orgId, true, "ใบกำกับภาษี"); // DOC-06
@@ -436,17 +448,8 @@ export const taxInvoiceRouter = router({
       if (!existing) {
         throw new TRPCError({ code: "NOT_FOUND", message: "ไม่พบใบกำกับภาษี" });
       }
-      if (existing.Status !== "draft") {
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: `แก้ไขไม่ได้ — ใบกำกับภาษีถูก ${existing.Status === "issued" ? "ออกเลขแล้ว (กด \"รีเซ็ต\" ก่อนแก้ไข)" : "ยกเลิกแล้ว"}`,
-        });
-      }
-      // TI-RESET: ร่างที่มีเลข (รีเซ็ตมา) — เลขรันรายเดือน ห้ามย้ายเดือน · งวดเดิม/ใหม่ต้องยังเปิด
-      if (isResetDraft(existing)) {
-        const dateBlock = resetDraftDateBlockReason(existing.DocNumber, input.docDate);
-        if (dateBlock) throw new TRPCError({ code: "PRECONDITION_FAILED", message: dateBlock });
-        await assertPeriodOpen(ctx.org.orgId, [existing.DocDate, input.docDate], "แก้ไขใบกำกับภาษี"); // CTRL-01
+      if (existing.Status === "void") {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "แก้ไขไม่ได้ — ใบกำกับภาษีถูกยกเลิกแล้ว" });
       }
 
       const customer = await sheets.getCustomerById(input.customerId);
@@ -460,53 +463,153 @@ export const taxInvoiceRouter = router({
         input.discountAmount,
       );
 
-      await sheets.updateById(
-        SHEET_TABS.TAX_INVOICES,
-        "TaxInvoiceID",
-        input.taxInvoiceId,
-        {
-          DocDate: input.docDate,
-          CustomerID: customer.CustomerID,
-          CustomerNameSnapshot: customer.CustomerName || "",
-          CustomerTaxIdSnapshot: customer.TaxID || "",
-          CustomerBranchSnapshot: branchLabelOf(
-            customer.BranchType || "",
-            customer.BranchNumber || "",
-          ),
-          CustomerAddressSnapshot:
-            customer.Address || customer.BillingAddress || "",
-          EventID: input.eventId || "",
-          ProjectName: input.projectName || "",
-          Subtotal: totals.subtotal,
-          DiscountAmount: input.discountAmount,
-          VATAmount: totals.vatAmount,
-          VATIncluded: input.vatIncluded ? "TRUE" : "FALSE",
-          GrandTotal: totals.grandTotal,
-          Notes: input.notes || "",
-          UpdatedAt: new Date().toISOString(),
-        },
-      );
-
-      await sheets.deleteRowsWhere(
-            SHEET_TABS.TAX_INVOICE_LINES,
-            "TaxInvoiceID",
-            input.taxInvoiceId
-          );
-      await sheets.appendRowsByHeaders(
+      const writeContent = async () => {
+        await sheets.updateById(
+          SHEET_TABS.TAX_INVOICES,
+          "TaxInvoiceID",
+          input.taxInvoiceId,
+          {
+            DocDate: input.docDate,
+            CustomerID: customer.CustomerID,
+            CustomerNameSnapshot: customer.CustomerName || "",
+            CustomerTaxIdSnapshot: customer.TaxID || "",
+            CustomerBranchSnapshot: branchLabelOf(
+              customer.BranchType || "",
+              customer.BranchNumber || "",
+            ),
+            CustomerAddressSnapshot:
+              customer.Address || customer.BillingAddress || "",
+            EventID: input.eventId || "",
+            ProjectName: input.projectName || "",
+            Subtotal: totals.subtotal,
+            DiscountAmount: input.discountAmount,
+            VATAmount: totals.vatAmount,
+            VATIncluded: input.vatIncluded ? "TRUE" : "FALSE",
+            GrandTotal: totals.grandTotal,
+            Notes: input.notes || "",
+            UpdatedAt: new Date().toISOString(),
+          },
+        );
+        await sheets.deleteRowsWhere(
+          SHEET_TABS.TAX_INVOICE_LINES,
+          "TaxInvoiceID",
+          input.taxInvoiceId,
+        );
+        await sheets.appendRowsByHeaders(
           SHEET_TABS.TAX_INVOICE_LINES,
           input.lines.map((l, i) => ({
-          LineID: GoogleSheetsService.generateId("TIL"),
-          TaxInvoiceID: input.taxInvoiceId,
-          LineNumber: i + 1,
-          Description: l.description,
-          ExpenseNature: l.expenseNature,
-          Quantity: l.quantity,
-          UnitPrice: l.unitPrice,
-          DiscountPercent: l.discountPercent,
-          LineTotal: totals.lineTotals[i],
-          Notes: l.notes || "",
-        }))
+            LineID: GoogleSheetsService.generateId("TIL"),
+            TaxInvoiceID: input.taxInvoiceId,
+            LineNumber: i + 1,
+            Description: l.description,
+            ExpenseNature: l.expenseNature,
+            Quantity: l.quantity,
+            UnitPrice: l.unitPrice,
+            DiscountPercent: l.discountPercent,
+            LineTotal: totals.lineTotals[i],
+            Notes: l.notes || "",
+          })),
         );
+      };
+
+      // ===== TI-RESET: ใบที่ออกแล้ว → แก้ในที่เดิม ออกใหม่ด้วยเลขเดิม =====
+      if (existing.Status === "issued") {
+        const reason = (input.resetReason || "").trim();
+        if (reason.length < 3) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: `ใบ ${existing.DocNumber} ออกเลขแล้ว — กรุณาระบุเหตุผลที่รีเซ็ตแก้ไข (อย่างน้อย 3 ตัวอักษร)`,
+          });
+        }
+        // lock เดียวกับออกใบลด/เพิ่มหนี้ (note-src) และบันทึกรับเงิน (billing) — ลำดับ note-src → billing ทุกที่
+        const docNumber = await withLocks(
+          [`note-src:${ctx.org.orgId}:${input.taxInvoiceId}`, `billing:${ctx.org.orgId}:${input.taxInvoiceId}`],
+          async () => {
+            if (ctx.org.googleSpreadsheetId) {
+              await invalidateTab(ctx.org.googleSpreadsheetId, SHEET_TABS.TAX_INVOICES);
+              await invalidateTab(ctx.org.googleSpreadsheetId, SHEET_TABS.CREDIT_NOTES);
+            }
+            const fresh = await sheets.getTaxInvoiceById(input.taxInvoiceId);
+            if (!fresh || !isDocInScope(ctx.org, ctx.session.userId, fresh.EventID, fresh.PreparedByUserId)) {
+              throw new TRPCError({ code: "NOT_FOUND", message: "ไม่พบใบกำกับภาษี" });
+            }
+            if (fresh.Status !== "issued") {
+              throw new TRPCError({
+                code: "PRECONDITION_FAILED",
+                message: `สถานะใบ ${fresh.DocNumber || ""} เปลี่ยนไปแล้ว — โหลดหน้าใหม่แล้วลองอีกครั้ง`,
+              });
+            }
+            await assertPeriodOpen(ctx.org.orgId, [fresh.DocDate, input.docDate], "รีเซ็ตแก้ไขใบกำกับภาษี"); // CTRL-01
+            let notes: Record<string, string>[];
+            try {
+              notes = await sheets.getAll(SHEET_TABS.CREDIT_NOTES);
+            } catch {
+              throw new TRPCError({
+                code: "INTERNAL_SERVER_ERROR",
+                message: "อ่านข้อมูลใบลด/เพิ่มหนี้ไม่สำเร็จ — ยังไม่ได้แก้ไขเอกสาร ลองบันทึกอีกครั้งในอีกสักครู่",
+              });
+            }
+            const source = fresh.SourceBillingID ? await sheets.getBillingById(fresh.SourceBillingID) : null;
+            const blocked =
+              tiResetBlockReason(fresh, tiResetContext(fresh, notes, source ? [source] : [])) ||
+              resetDraftDateBlockReason(fresh.DocNumber || "", input.docDate);
+            if (blocked) throw new TRPCError({ code: "PRECONDITION_FAILED", message: blocked });
+            // RD: ใบที่ออกแล้วต้องมีเลขผู้เสียภาษี + สาขาของผู้ซื้อ (กติกาเดียวกับตอนออกเลข)
+            if (!customer.TaxID) {
+              throw new TRPCError({ code: "PRECONDITION_FAILED", message: "ลูกค้าไม่มีเลขประจำตัวผู้เสียภาษี — กรุณาเพิ่มก่อนบันทึกใบกำกับภาษี" });
+            }
+            if (!branchLabelOf(customer.BranchType || "", customer.BranchNumber || "")) {
+              throw new TRPCError({ code: "PRECONDITION_FAILED", message: "ลูกค้าไม่มีข้อมูลสาขา (สำนักงานใหญ่/สาขาเลขที่) — กรุณาเพิ่มก่อนบันทึกใบกำกับภาษี" });
+            }
+            // TI-01: เขียนหัว → ลบรายการเดิม → เพิ่มรายการใหม่ — พังกลางทาง (Sheets 429/5xx) ใบที่ออกแล้วอาจรายการไม่ครบ
+            // บอกให้กดบันทึกซ้ำ (เขียนใหม่ทั้งชุด) + บันทึก audit ไว้ตามรอย
+            try {
+              await writeContent(); // Status = issued · DocNumber/IssuedAt เดิม
+            } catch (e) {
+              await safeAuditLog({
+                data: {
+                  orgId: ctx.org.orgId,
+                  userId: ctx.session.userId,
+                  action: "update",
+                  entityType: "tax_invoice",
+                  entityRef: input.taxInvoiceId,
+                  summary: `รีเซ็ตแก้ไขใบกำกับภาษี ${fresh.DocNumber} เขียนไม่ครบ (${e instanceof Error ? e.message.slice(0, 200) : "error"}) — รอบันทึกซ้ำ`,
+                },
+              });
+              throw new TRPCError({
+                code: "INTERNAL_SERVER_ERROR",
+                message: `บันทึกใบกำกับภาษี ${fresh.DocNumber} ไม่ครบ (ระบบ Google Sheets ขัดข้องชั่วคราว) — กด "บันทึก" อีกครั้ง (ใช้ข้อมูลเดิม) เพื่อให้หัวเอกสารและรายการตรงกัน`,
+              });
+            }
+            return fresh.DocNumber || "";
+          },
+          { ttlMs: 60_000 },
+        );
+
+        await safeAuditLog({
+          data: {
+            orgId: ctx.org.orgId,
+            userId: ctx.session.userId,
+            action: "update",
+            entityType: "tax_invoice",
+            entityRef: input.taxInvoiceId,
+            summary: `รีเซ็ตแก้ไขใบกำกับภาษี ${docNumber} แล้วออกใหม่ด้วยเลขเดิม: ${reason}`,
+          },
+        });
+
+        // CTRL-13: แก้ใบในงวด ภ.พ.30 ที่เลยกำหนดยื่นแล้ว → เตือนให้ยื่นเพิ่มเติม (ไม่บล็อก)
+        return { success: true, docNumber, warning: filedVatPeriodWarning(input.docDate, todayBangkok()) };
+      }
+
+      // ===== ร่าง =====
+      // ร่างที่มีเลข (รีเซ็ตแบบเดิมก่อน 22/12/2569 ค้างอยู่) — เลขรันรายเดือน ห้ามย้ายเดือน · งวดเดิม/ใหม่ต้องยังเปิด
+      if (isResetDraft(existing)) {
+        const dateBlock = resetDraftDateBlockReason(existing.DocNumber, input.docDate);
+        if (dateBlock) throw new TRPCError({ code: "PRECONDITION_FAILED", message: dateBlock });
+        await assertPeriodOpen(ctx.org.orgId, [existing.DocDate, input.docDate], "แก้ไขใบกำกับภาษี"); // CTRL-01
+      }
+
+      await writeContent();
 
       await safeAuditLog({
         data: {
@@ -519,7 +622,7 @@ export const taxInvoiceRouter = router({
         },
       });
 
-      return { success: true };
+      return { success: true, docNumber: existing.DocNumber || "", warning: undefined as string | undefined };
     }),
 
   /**
@@ -686,57 +789,16 @@ export const taxInvoiceRouter = router({
     }),
 
   /**
-   * TI-RESET: รีเซ็ตใบที่ออกเลขแล้วกลับเป็นร่างเพื่อแก้ไข — คงเลขเดิม (Pim 2026-12-22, แทน SALE-13 เดิม)
-   * ห้ามเมื่อ: งวดปิด · รับเงินแล้ว · มีใบลด/เพิ่มหนี้อ้าง · เป็นใบกำกับคู่ของใบเสร็จออกตรง
-   * ระหว่างเป็นร่าง ใบนี้ไม่ถูกนับในรายงานภาษีขาย จนกว่าจะกดออกใบอีกครั้ง (ได้เลขเดิม)
+   * TI-02: วิธีรีเซ็ตเดิม (กลับเป็นร่าง) ถูกแทนด้วยการแก้ในที่เดิม (update + resetReason) — คงไว้ให้แท็บที่เปิดค้าง
+   * ก่อน deploy ได้ข้อความภาษาไทยแทน error "No procedure" · ไม่แตะข้อมูล · ลบได้ในรอบถัดไป
    */
   reset: featureProcedure("revenueModule", "manageTaxInvoices")
-    .input(
-      z.object({
-        taxInvoiceId: z.string(),
-        reason: z.string().trim().min(3, "กรุณาระบุเหตุผลที่แก้ไข").max(500),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      const sheets = await getSheetsService(ctx.org.orgId);
-      // lock เดียวกับบันทึกรับเงิน — กันรีเซ็ตพร้อมกับมีคนกดรับเงินใบเดียวกัน
-      const existing = await withLock(`billing:${ctx.org.orgId}:${input.taxInvoiceId}`, async () => {
-        if (ctx.org.googleSpreadsheetId) {
-          await invalidateTab(ctx.org.googleSpreadsheetId, SHEET_TABS.TAX_INVOICES);
-        }
-        const fresh = await sheets.getTaxInvoiceById(input.taxInvoiceId);
-        if (!fresh) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "ไม่พบใบกำกับภาษี" });
-        }
-        if (!isDocInScope(ctx.org, ctx.session.userId, fresh.EventID, fresh.PreparedByUserId)) {
-          throw new TRPCError({ code: "NOT_FOUND", message: "ไม่พบใบกำกับภาษี" });
-        }
-        await assertPeriodOpen(ctx.org.orgId, fresh.DocDate, "รีเซ็ตใบกำกับภาษี"); // CTRL-01
-        const source = fresh.SourceBillingID ? await sheets.getBillingById(fresh.SourceBillingID) : null;
-        // UX-02: กติกาเดียวกับที่เมนู list/detail ใช้แสดงเหตุผล (tiResetContext)
-        const notes = await sheets.getAll(SHEET_TABS.CREDIT_NOTES).catch(() => [] as Record<string, string>[]);
-        const blocked = tiResetBlockReason(fresh, tiResetContext(fresh, notes, source ? [source] : []));
-        if (blocked) throw new TRPCError({ code: "PRECONDITION_FAILED", message: blocked });
-
-        await sheets.updateById(SHEET_TABS.TAX_INVOICES, "TaxInvoiceID", input.taxInvoiceId, {
-          Status: "draft", // DocNumber คงไว้ = เลขยังเป็นของใบนี้
-          UpdatedAt: new Date().toISOString(),
-        });
-        return fresh;
+    .input(z.object({ taxInvoiceId: z.string(), reason: z.string().optional() }))
+    .mutation(async () => {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "ระบบเปลี่ยนวิธีรีเซ็ตแล้ว (แก้แล้วบันทึก = ออกใหม่ด้วยเลขเดิมทันที) — โหลดหน้าใหม่ แล้วกด \"รีเซ็ตเพื่อแก้ไข\" อีกครั้ง",
       });
-
-      await safeAuditLog({
-        data: {
-          orgId: ctx.org.orgId,
-          userId: ctx.session.userId,
-          action: "update",
-          entityType: "tax_invoice",
-          entityRef: input.taxInvoiceId,
-          summary: `รีเซ็ตใบกำกับภาษี ${existing.DocNumber} กลับเป็นร่างเพื่อแก้ไข (คงเลขเดิม): ${input.reason}`,
-        },
-      });
-
-      return { success: true, docNumber: existing.DocNumber };
     }),
 
   /**

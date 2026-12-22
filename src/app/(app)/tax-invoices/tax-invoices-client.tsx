@@ -5,7 +5,6 @@ import { appConfirm } from "@/components/ui/app-dialog";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
 import { formatDate } from "@/lib/utils/date";
@@ -95,13 +94,11 @@ function displayStatus(r: Row): { label: string; tone: StatusTone } {
 }
 
 type Dialog =
-  | { kind: "reset"; row: Row }
   | { kind: "void"; row: Row }
   | { kind: "pay"; row: Row }
   | null;
 
 export function TaxInvoicesClient() {
-  const router = useRouter();
   const utils = trpc.useUtils();
   const [statusFilter, setStatusFilter] = useState<Status | "all">("all");
   const [customerFilter, setCustomerFilter] = useState<string>("all");
@@ -118,7 +115,6 @@ export function TaxInvoicesClient() {
   const issueMut = trpc.taxInvoice.issue.useMutation();
   const voidMut = trpc.taxInvoice.void.useMutation();
   const deleteMut = trpc.taxInvoice.delete.useMutation();
-  const resetMut = trpc.taxInvoice.reset.useMutation();
 
   const queryInput = statusFilter === "all" ? {} : { status: statusFilter };
   const listQuery = trpc.taxInvoice.list.useQuery({
@@ -191,18 +187,6 @@ export function TaxInvoicesClient() {
     });
   };
 
-  const submitReset = async (r: Row, reason: string) => {
-    setDialogError(null);
-    try {
-      await resetMut.mutateAsync({ taxInvoiceId: r.taxInvoiceId, reason });
-      setDialog(null);
-      refresh(r.taxInvoiceId);
-      router.push(`/tax-invoices/${r.taxInvoiceId}/edit`);
-    } catch (e) {
-      setDialogError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
-    }
-  };
-
   const submitVoid = async (r: Row, reason: string) => {
     setDialogError(null);
     try {
@@ -264,9 +248,9 @@ export function TaxInvoicesClient() {
         key: "reset",
         icon: "🔄",
         label: "รีเซ็ตเพื่อแก้ไข",
-        hint: "กลับเป็นร่าง ใช้เลขเดิม",
+        hint: "แก้แล้วบันทึก = ออกใหม่ด้วยเลขเดิม",
         disabledReason: r.resetBlockReason || (r.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : undefined),
-        onSelect: () => openDialog({ kind: "reset", row: r }),
+        href: `/tax-invoices/${r.taxInvoiceId}/edit`,
       },
       { key: "d", divider: true },
       { key: "void", icon: "⛔", label: "ยกเลิกใบกำกับภาษี", danger: true, onSelect: () => openDialog({ kind: "void", row: r }) },
@@ -361,7 +345,7 @@ export function TaxInvoicesClient() {
             padding: "0.75rem 1rem",
           }}
         >
-          มีใบที่รีเซ็ตมาแก้ไข {editing.length} ใบ ({editing.map((r) => r.docNumber).join(", ")}) — ระหว่างนี้ยังไม่ถูกนับในรายงานภาษีขาย
+          มีใบที่รีเซ็ตเป็นร่างค้างไว้ {editing.length} ใบ ({editing.map((r) => r.docNumber).join(", ")}) — ระหว่างนี้ยังไม่ถูกนับในรายงานภาษีขาย
           แก้เสร็จแล้วกด <strong>สถานะ → ออกใบอีกครั้ง</strong> (ใช้เลขเดิม)
         </div>
       )}
@@ -539,24 +523,6 @@ export function TaxInvoicesClient() {
         </>
       )}
 
-      {dialog?.kind === "reset" && (
-        <ReasonDialog
-          title={`รีเซ็ตใบกำกับภาษี ${dialog.row.docNumber} เพื่อแก้ไข`}
-          description={
-            <>
-              ใบนี้จะกลับเป็น <strong>ร่าง</strong> โดย<strong>ใช้เลขเดิม</strong> แก้เสร็จแล้วกด “ออกใบอีกครั้ง”
-              <br />
-              ระหว่างแก้ ใบนี้จะยังไม่ถูกนับในรายงานภาษีขาย · ถ้าส่งใบเดิมให้ลูกค้าไปแล้ว อย่าลืมส่งฉบับที่แก้ให้ลูกค้าด้วย
-            </>
-          }
-          placeholder="เช่น ชื่อลูกค้าผิด, ราคาต่อหน่วยผิด"
-          confirmLabel="รีเซ็ตและไปแก้ไข"
-          busy={resetMut.isPending}
-          error={dialogError}
-          onConfirm={(reason) => submitReset(dialog.row, reason)}
-          onClose={() => setDialog(null)}
-        />
-      )}
       {dialog?.kind === "void" && (
         <ReasonDialog
           title={`ยกเลิกใบกำกับภาษี ${dialog.row.docNumber}`}

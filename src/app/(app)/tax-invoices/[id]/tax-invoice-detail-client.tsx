@@ -8,7 +8,6 @@ import { useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc/client";
 import { ensureSalesDocSaved } from "@/lib/utils/auto-gen-doc";
 import { TaxInvoiceStatusBadge } from "../tax-invoices-client";
-import { ReasonDialog } from "@/components/documents/doc-list-kit";
 import { RecordTaxInvoicePaymentModal } from "./payment-modal";
 import { formatDate, formatDateTime } from "@/lib/utils/date";
 
@@ -44,9 +43,6 @@ export function TaxInvoiceDetailClient({
   const issueMut = trpc.taxInvoice.issue.useMutation();
   const voidMut = trpc.taxInvoice.void.useMutation();
   const deleteMut = trpc.taxInvoice.delete.useMutation();
-  const resetMut = trpc.taxInvoice.reset.useMutation();
-  const [showResetModal, setShowResetModal] = useState(false);
-  const [resetError, setResetError] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [showVoidModal, setShowVoidModal] = useState(false);
@@ -96,19 +92,6 @@ export function TaxInvoiceDetailClient({
     }
   };
 
-  // TI-RESET: ออกแล้ว → กลับเป็นร่าง (เลขเดิม) แล้วไปหน้าแก้ไข
-  const handleReset = async (reason: string) => {
-    setResetError(null);
-    try {
-      await resetMut.mutateAsync({ taxInvoiceId, reason });
-      setShowResetModal(false);
-      refresh();
-      router.push(`/tax-invoices/${taxInvoiceId}/edit`);
-    } catch (e) {
-      setResetError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
-    }
-  };
-
   const handleDelete = async () => {
     if (!await appConfirm("ลบ draft ใบกำกับภาษีนี้?")) return;
     setError(null);
@@ -142,7 +125,7 @@ export function TaxInvoiceDetailClient({
 
   const { header, lines } = detail.data;
   const isLoading =
-    issueMut.isPending || voidMut.isPending || deleteMut.isPending || resetMut.isPending;
+    issueMut.isPending || voidMut.isPending || deleteMut.isPending;
   /** TI-RESET: ร่างที่รีเซ็ตมา — เลขยังเป็นของใบนี้ (ลบไม่ได้ ยกเลิกได้) */
   const isResetDraft = header.status === "draft" && !!header.docNumber;
   const isLocked = header.status !== "draft";
@@ -268,20 +251,24 @@ export function TaxInvoiceDetailClient({
             >
               💰 {header.isPaid ? "แก้ไขการชำระเงิน" : "บันทึกการชำระเงิน"}
             </button>
-            <button
-              onClick={() => {
-                setResetError(null);
-                setShowResetModal(true);
-              }}
-              disabled={isLoading || header.isPaid || !!header.resetBlockReason}
-              className="app-btn app-btn-secondary"
-              title={
-                header.resetBlockReason ||
-                (header.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : "กลับเป็นร่างเพื่อแก้ไข โดยใช้เลขเดิม")
-              }
-            >
-              🔄 รีเซ็ตเพื่อแก้ไข
-            </button>
+            {/* TI-RESET: แก้ในหน้าแก้ไขแล้วบันทึก = ออกใหม่ด้วยเลขเดิมทันที (ไม่ผ่านร่าง) */}
+            {isLoading || header.isPaid || header.resetBlockReason ? (
+              <button
+                disabled
+                className="app-btn app-btn-secondary"
+                title={header.resetBlockReason || (header.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : undefined)}
+              >
+                🔄 รีเซ็ตเพื่อแก้ไข
+              </button>
+            ) : (
+              <Link
+                href={`/tax-invoices/${taxInvoiceId}/edit`}
+                className="app-btn app-btn-secondary"
+                title="แก้แล้วบันทึก = ออกใหม่ด้วยเลขเดิม"
+              >
+                🔄 รีเซ็ตเพื่อแก้ไข
+              </Link>
+            )}
             <a
               href={`/documents/tax-invoice/${taxInvoiceId}`}
               target="_blank"
@@ -370,7 +357,7 @@ export function TaxInvoiceDetailClient({
             fontSize: "0.875rem",
           }}
         >
-          🔄 <strong>กำลังแก้ไข</strong> — ใบนี้ถูกรีเซ็ตกลับเป็นร่าง ยังถือเลข{" "}
+          🔄 <strong>รีเซ็ตเป็นร่างค้างไว้</strong> — ใบนี้ยังถือเลข{" "}
           <span className="mono" style={{ fontWeight: 700 }}>{header.docNumber}</span> ไว้ · ระหว่างนี้ยังไม่ถูกนับในรายงานภาษีขาย
           แก้เสร็จแล้วกด “ออกใบอีกครั้ง”
         </div>
@@ -739,25 +726,6 @@ export function TaxInvoiceDetailClient({
             </div>
           </div>
         </div>
-      )}
-
-      {showResetModal && (
-        <ReasonDialog
-          title={`รีเซ็ตใบกำกับภาษี ${header.docNumber} เพื่อแก้ไข`}
-          description={
-            <>
-              ใบนี้จะกลับเป็น <strong>ร่าง</strong> โดย<strong>ใช้เลขเดิม</strong> แก้เสร็จแล้วกด “ออกใบอีกครั้ง”
-              <br />
-              ระหว่างแก้ ใบนี้จะยังไม่ถูกนับในรายงานภาษีขาย · ถ้าส่งใบเดิมให้ลูกค้าไปแล้ว อย่าลืมส่งฉบับที่แก้ให้ลูกค้าด้วย
-            </>
-          }
-          placeholder="เช่น ชื่อลูกค้าผิด, ราคาต่อหน่วยผิด"
-          confirmLabel="รีเซ็ตและไปแก้ไข"
-          busy={resetMut.isPending}
-          error={resetError}
-          onConfirm={handleReset}
-          onClose={() => setShowResetModal(false)}
-        />
       )}
 
       {/* Payment modal */}
