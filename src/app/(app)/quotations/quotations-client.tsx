@@ -278,7 +278,7 @@ export function QuotationsClient() {
                 const expired = isExpired(q.validUntil, q.status);
                 const isChecked = selected.has(q.quotationId);
                 return (
-                  <tr key={q.quotationId}>
+                  <tr key={q.quotationId} data-row-href={`/quotations/${q.quotationId}`}>
                     <td className="text-center">
                       <input
                         type="checkbox"

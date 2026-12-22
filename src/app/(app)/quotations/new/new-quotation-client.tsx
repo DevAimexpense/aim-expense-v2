@@ -5,9 +5,9 @@ import { appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
+import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
 import DateInput from "@/components/shared/date-input";
 import {
   vatModeOf,
@@ -138,7 +138,6 @@ interface Props {
 // ===== Component =====
 
 export function NewQuotationClient({ mode, initial }: Props) {
-  const router = useRouter();
   const utils = trpc.useUtils();
   const customersQuery = trpc.customer.list.useQuery();
   const eventsQuery = trpc.event.list.useQuery();
@@ -266,9 +265,21 @@ export function NewQuotationClient({ mode, initial }: Props) {
     return null;
   };
 
+  // LEAVE-01: ออกจากหน้าโดยยังไม่บันทึก → ถามก่อน
+  const formRef = useRef<HTMLFormElement>(null);
+  const guard = useLeaveGuard({
+    formRef,
+    value: form,
+    note: mode === "edit" ? undefined : "บันทึก = ออกเลขใบเสนอราคาทันที",
+    // LEAVE-04: สร้างใหม่ — รอค่า VAT ขององค์กร (ระบบเติมให้) ก่อนเริ่มนับว่าแก้ไข
+    ready: mode !== "create" || !orgQuery.isLoading,
+    backFallback: "/quotations",
+  });
+
   const submitLock = useRef(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const leaveTo = guard.takeLeaveTarget(); // มาจากปุ่ม "บันทึกแล้วออก" (ต้องอ่านก่อน await)
     setError(null);
     const v = validate();
     if (v) {
@@ -310,11 +321,11 @@ export function NewQuotationClient({ mode, initial }: Props) {
         });
         // DOC-25: ย้ายวันที่ข้ามเดือนหลังมีเลขแล้ว → แจ้งว่าเลขยังเป็นของเดือนเดิม
         if (res.warning) void appAlert(res.warning);
-        router.push(`/quotations/${initial.quotationId}`);
+        guard.finish(`/quotations/${initial.quotationId}`, leaveTo);
       } else {
         const result = await createMut.mutateAsync(payload);
         utils.quotation.list.invalidate();
-        router.push(`/quotations/${result.quotationId}`);
+        guard.finish(`/quotations/${result.quotationId}`, leaveTo);
       }
     } catch (e) {
       submitLock.current = false;
@@ -335,7 +346,7 @@ export function NewQuotationClient({ mode, initial }: Props) {
 
   return (
     <div className="app-page">
-      <form onSubmit={handleSubmit} onKeyDown={blockEnterSubmit}>
+      <form ref={formRef} onSubmit={handleSubmit} onKeyDown={blockEnterSubmit}>
         <DocFormTopBar
           icon="📝"
           title={mode === "edit" ? "แก้ไขใบเสนอราคา" : "สร้างใบเสนอราคา"}

@@ -124,6 +124,8 @@ export default async function TaxInvoiceDocumentPage({
         vatIncluded:
           header.VATIncluded === "TRUE" || header.VATIncluded === "true",
         grandTotal: parseFloat(header.GrandTotal) || 0,
+        whtPercent: parseFloat(header.WHTPercent) || 0,
+        whtAmount: parseFloat(header.WHTAmount) || 0,
         notes: header.Notes || "",
         preparedBy: preparer, // NAME-03: ชื่อบนเอกสารล่าสุดของคนออก
         issuedAt: header.IssuedAt || "",

@@ -428,6 +428,7 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
                   return (
                     <tr
                       key={b.billingId}
+                      data-row-href={`/billings/${b.billingId}`}
                       className={b.status === "void" ? "doc-row-void" : undefined}
                       style={isChecked ? { background: "#eff6ff" } : undefined}
                     >

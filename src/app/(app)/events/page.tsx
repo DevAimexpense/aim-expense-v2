@@ -1,6 +1,7 @@
 "use client";
 
 
+import { rowOpen } from "@/components/ui/row-link";
 import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc/client";
@@ -136,7 +137,13 @@ export default function EventsPage() {
                     ? "warning"
                     : "";
                 return (
-                  <tr key={event.eventId}>
+                  <tr
+                    key={event.eventId}
+                    {...rowOpen(() => {
+                      setEditingId(event.eventId);
+                      setShowModal(true);
+                    })}
+                  >
                     <td>
                       <div style={{ fontWeight: 600 }}>{event.eventName}</div>
                       {event.description && (

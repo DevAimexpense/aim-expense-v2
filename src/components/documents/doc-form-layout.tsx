@@ -9,7 +9,7 @@
 // ===========================================
 
 import Link from "next/link";
-import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { formatTHB } from "@/components/documents/doc-list-kit";
 
 /**
@@ -332,6 +332,105 @@ export function DocSummary({ rows, grandLabel = "จำนวนเงินร�
       {after?.map(render)}
     </div>
   );
+}
+
+/** อัตราหัก ณ ที่จ่ายที่ใช้บ่อย (ค่าบริการ 3% · ขนส่ง 1% · โฆษณา 2% · ค่าเช่า 5% …) */
+export const WHT_RATES = [1, 1.5, 2, 3, 5, 10, 15];
+
+/** ค่า % ที่กรอกเองใช้ได้ไหม (0 < % ≤ 15 — เพดานเดียวกับ server) */
+export function parseWhtPercent(text: string): number | null {
+  const n = parseFloat(text.replace(",", "."));
+  if (!Number.isFinite(n) || n <= 0 || n > 15) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * TI-WHT: ติ๊ก "หัก ณ ที่จ่าย" + เลือก % — ใช้ร่วมกันใบวางบิล / ใบกำกับภาษี
+ * อัตราที่ใช้บ่อยเลือกจากรายการ · อัตราอื่น (เช่น 0.5%, 2.5%) เลือก "อื่น ๆ" แล้วพิมพ์เอง (TI-WHT-01)
+ */
+export function DocWhtControl({ value, onChange }: { value: number; onChange: (pct: number) => void }) {
+  const last = useRef(value > 0 ? value : 3); // ติ๊กออกแล้วติ๊กใหม่ = กลับเป็น % เดิม
+  if (value > 0) last.current = value;
+  const [customPicked, setCustomPicked] = useState(false);
+  const custom = value > 0 && (customPicked || !WHT_RATES.includes(value));
+  const [text, setText] = useState(value > 0 ? String(value) : "");
+  // ค่าเปลี่ยนจากภายนอก (เลือกลูกค้า / ติ๊กใหม่) → ช่องพิมพ์ตาม · ระหว่างพิมพ์ค่าไม่ครบ (ว่าง, "2.") ไม่ทับ
+  useEffect(() => {
+    if (value > 0 && parseWhtPercent(text) !== value) setText(String(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const textValid = parseWhtPercent(text) !== null;
+  return (
+    <span className="docf-wht">
+      <label className="docf-wht-check">
+        <input type="checkbox" checked={value > 0} onChange={(e) => onChange(e.target.checked ? last.current : 0)} />
+        หัก ณ ที่จ่าย
+      </label>
+      {value > 0 && (
+        <select
+          value={custom ? "other" : String(value)}
+          onChange={(e) => {
+            if (e.target.value === "other") {
+              setCustomPicked(true);
+              setText(String(value));
+              return;
+            }
+            setCustomPicked(false);
+            onChange(parseFloat(e.target.value) || 0);
+          }}
+          className="app-select docf-wht-select"
+          aria-label="อัตราหัก ณ ที่จ่าย (%)"
+        >
+          {WHT_RATES.map((r) => (
+            <option key={r} value={String(r)}>
+              {r}%
+            </option>
+          ))}
+          <option value="other">อื่น ๆ…</option>
+        </select>
+      )}
+      {custom && (
+        <span className="docf-wht-custom">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              const n = parseWhtPercent(e.target.value);
+              if (n !== null) onChange(n);
+            }}
+            onBlur={() => !textValid && setText(String(value))}
+            className="app-input num docf-wht-input"
+            aria-label="อัตราหัก ณ ที่จ่าย (%) กรอกเอง"
+            aria-invalid={!textValid}
+            title="0.01–15"
+          />
+          %
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** แถวสรุปยอดหลังยอดรวม: หัก ณ ที่จ่าย (−ยอด) + ยอดชำระ */
+export function docWhtRows({
+  percent,
+  onChange,
+  amount,
+  net,
+  netLabel = "ยอดชำระ",
+}: {
+  percent: number;
+  onChange: (pct: number) => void;
+  amount: number;
+  net: number;
+  netLabel?: string;
+}): SummaryRow[] {
+  return [
+    { key: "wht", label: <DocWhtControl value={percent} onChange={onChange} />, value: amount, tone: "negative" },
+    ...(percent > 0 ? [{ key: "net", label: netLabel, value: net }] : []),
+  ];
 }
 
 /** ปุ่มบันทึกท้ายฟอร์ม (ฟอร์มยาว ไม่ต้องเลื่อนขึ้นไปกดด้านบน) */

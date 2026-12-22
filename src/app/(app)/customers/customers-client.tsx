@@ -1,6 +1,7 @@
 "use client";
 
 
+import { rowOpen } from "@/components/ui/row-link";
 import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import type { DbdCompany } from "@/server/services/dbd.service";
@@ -99,7 +100,13 @@ export function CustomersClient() {
             </thead>
             <tbody>
               {filtered.map((c) => (
-                <tr key={c.customerId}>
+                <tr
+                  key={c.customerId}
+                  {...rowOpen(() => {
+                    setEditingId(c.customerId);
+                    setShowModal(true);
+                  })}
+                >
                   <td>
                     <div style={{ fontWeight: 600 }}>{c.customerName}</div>
                     {c.contactPerson && (

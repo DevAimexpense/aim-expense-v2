@@ -1,6 +1,7 @@
 "use client";
 
 
+import { rowOpen } from "@/components/ui/row-link";
 import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc/client";
@@ -92,7 +93,13 @@ export default function PayeesPage() {
             </thead>
             <tbody>
               {filtered.map((p) => (
-                <tr key={p.payeeId}>
+                <tr
+                  key={p.payeeId}
+                  {...rowOpen(() => {
+                    setEditingId(p.payeeId);
+                    setShowModal(true);
+                  })}
+                >
                   <td>
                     <div style={{ fontWeight: 600 }}>{p.payeeName}</div>
                   </td>

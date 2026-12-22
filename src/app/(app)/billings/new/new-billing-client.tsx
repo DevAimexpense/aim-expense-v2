@@ -5,9 +5,9 @@ import { appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
+import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
 import { ensureSalesDocSaved } from "@/lib/utils/auto-gen-doc";
 import DateInput from "@/components/shared/date-input";
 import { vatModeOf, vatFlagsOf, type VatMode } from "@/components/shared/vat-mode-picker";
@@ -18,6 +18,7 @@ import {
   DocFormBottomBar,
   DocFormSheet,
   DocFormTopBar,
+  docWhtRows,
   DocHeadGrid,
   DocMetaRow,
   DocOption,
@@ -164,7 +165,6 @@ export function NewBillingClient({
       PAYMENT_METHODS.find((m) => m.value === initial?.paymentMethod)?.value ??
         "transfer"
     );
-  const router = useRouter();
   const utils = trpc.useUtils();
   const customersQuery = trpc.customer.list.useQuery();
   const eventsQuery = trpc.event.list.useQuery();
@@ -306,9 +306,25 @@ export function NewBillingClient({
     return null;
   };
 
+  // LEAVE-01: ออกจากหน้าโดยยังไม่บันทึก → ถามก่อน
+  const formRef = useRef<HTMLFormElement>(null);
+  const guard = useLeaveGuard({
+    formRef,
+    value: { form, paymentMethod },
+    note: resetReason
+      ? "บันทึก = ออกเอกสารใหม่ด้วยเลขเดิม"
+      : mode === "edit"
+        ? undefined
+        : `บันทึก = ออกเลข${isReceipt ? "ใบเสร็จรับเงิน" : "ใบวางบิล"}ทันที`,
+    // LEAVE-04: สร้างใหม่ — รอค่า VAT ขององค์กร (ระบบเติมให้) ก่อนเริ่มนับว่าแก้ไข
+    ready: mode !== "create" || !orgQuery.isLoading,
+    backFallback: isReceipt ? "/receipts" : "/billings",
+  });
+
   const submitLock = useRef(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const leaveTo = guard.takeLeaveTarget(); // มาจากปุ่ม "บันทึกแล้วออก" (ต้องอ่านก่อน await)
     setError(null);
     const v = validate();
     if (v) {
@@ -369,7 +385,7 @@ export function NewBillingClient({
         }
         if (win) win.location.href = `/documents/receipt/${result.billingId}`;
         else window.open(`/documents/receipt/${result.billingId}`, "_blank", "noopener");
-        router.push("/receipts");
+        guard.finish("/receipts", leaveTo);
         return;
       }
       if (mode === "edit" && initial) {
@@ -378,11 +394,11 @@ export function NewBillingClient({
         utils.billing.getById.invalidate({ billingId: initial.billingId });
         // DOC-25: ย้ายวันที่ข้ามเดือนหลังมีเลขแล้ว → แจ้งว่าเลขยังเป็นของเดือนเดิม
         if (res.warning) void appAlert(res.warning);
-        router.push(`/billings/${initial.billingId}`);
+        guard.finish(`/billings/${initial.billingId}`, leaveTo);
       } else {
         const result = await createMut.mutateAsync(payload);
         utils.billing.list.invalidate();
-        router.push(`/billings/${result.billingId}`);
+        guard.finish(`/billings/${result.billingId}`, leaveTo);
       }
     } catch (e) {
       submitLock.current = false;
@@ -414,7 +430,7 @@ export function NewBillingClient({
 
   return (
     <div className="app-page">
-      <form onSubmit={handleSubmit} onKeyDown={blockEnterSubmit}>
+      <form ref={formRef} onSubmit={handleSubmit} onKeyDown={blockEnterSubmit}>
         <DocFormTopBar
           icon={isReceipt ? "🧾" : "📄"}
           title={title}
@@ -719,34 +735,12 @@ export function NewBillingClient({
                     : []),
                 ]}
                 grand={totals.grandTotal}
-                after={[
-                  {
-                    key: "wht",
-                    label: (
-                      <span title="default จากข้อมูลลูกค้า (DefaultWHTPercent) — แก้ไขได้">
-                        ลูกค้าหัก ณ ที่จ่าย (%)
-                      </span>
-                    ),
-                    control: (
-                      <input
-                        type="number"
-                        value={form.whtPercent}
-                        onChange={(e) => setForm({ ...form, whtPercent: parseFloat(e.target.value) || 0 })}
-                        min={0}
-                        max={15}
-                        step={0.5}
-                        className="app-input num"
-                        aria-label="WHT% (ลูกค้าหัก ณ ที่จ่ายเรา)"
-                      />
-                    ),
-                  },
-                  ...(form.whtPercent > 0
-                    ? [
-                        { key: "whtAmt", label: `หัก ณ ที่จ่าย ${form.whtPercent}%`, value: totals.whtAmount, tone: "negative" as const },
-                        { key: "net", label: "ยอดที่ลูกค้าจ่ายจริง", value: totals.amountReceivable },
-                      ]
-                    : []),
-                ]}
+                after={docWhtRows({
+                  percent: form.whtPercent,
+                  onChange: (v) => setForm((f) => ({ ...f, whtPercent: v })),
+                  amount: totals.whtAmount,
+                  net: totals.amountReceivable,
+                })}
               />
             }
           />

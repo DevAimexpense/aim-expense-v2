@@ -60,10 +60,33 @@ const TaxInvoiceCreateInput = z.object({
   vatIncluded: z.boolean(),
   discountAmount: z.number().min(0).default(0),
   notes: z.string().max(1000).optional(),
+  /** TI-WHT: ลูกค้าหัก ณ ที่จ่ายเรา (%) — ไม่ส่ง (update) = คงค่าเดิม */
+  whtPercent: z.number().min(0).max(15).optional(),
+  /** TI-PAY: ฟอร์มจะบันทึกรับชำระต่อทันที — ตรวจวันที่รับเงินก่อนออกเลข (ไม่ออกเลขแล้วค่อยพบว่ารับเงินไม่ได้) */
+  paymentDate: z.string().optional(),
   lines: z.array(TaxInvoiceLineInput).min(1, "ต้องมีอย่างน้อย 1 รายการ"),
 });
 
+/**
+ * TI-WHT: ยอดหัก ณ ที่จ่าย = ฐานภาษี × % (สูตรเดียวกับใบวางบิล)
+ * ไม่หัก = เว้นว่าง (ไม่ใช่ "0") — ลายนิ้วมือ PDF ข้ามค่าว่าง ใบเก่าที่รีเซ็ตโดยไม่เปลี่ยนเนื้อหาจึงไม่เกิดไฟล์เวอร์ชันใหม่ (TI-WHT-03)
+ */
+function whtFields(subtotal: number, whtPercent: number): { WHTPercent: number | ""; WHTAmount: number | "" } {
+  const pct = Math.max(0, whtPercent || 0);
+  if (pct === 0) return { WHTPercent: "", WHTAmount: "" };
+  return { WHTPercent: pct, WHTAmount: roundMoney((subtotal * pct) / 100) };
+}
+
 // ===== Helpers =====
+
+/** วันที่รับชำระ: ไม่ใช่อนาคต และไม่อยู่ในงวดที่ปิดแล้ว (CTRL-01 · PRE-01) · previous = วันรับเงินเดิมตอนแก้ไข */
+async function assertPaymentDateOk(orgId: string, paidDate: string | undefined, previous?: string) {
+  if (!paidDate) return;
+  if (paidDate > todayBangkok()) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "วันที่รับชำระต้องไม่เป็นวันในอนาคต" });
+  }
+  await assertPeriodOpen(orgId, [previous, paidDate], "บันทึกการรับชำระ");
+}
 
 function round2(n: number): number {
   return roundMoney(n); // RPT-09
@@ -162,6 +185,8 @@ function shapeHeader(r: Record<string, string>) {
     vatAmount: parseFloat(r.VATAmount) || 0,
     vatIncluded: r.VATIncluded === "TRUE" || r.VATIncluded === "true",
     grandTotal: parseFloat(r.GrandTotal) || 0,
+    whtPercent: parseFloat(r.WHTPercent) || 0,
+    whtAmount: parseFloat(r.WHTAmount) || 0,
     notes: r.Notes || "",
     preparedBy: r.PreparedBy || "",
     preparedByUserId: r.PreparedByUserId || "",
@@ -446,6 +471,12 @@ export const taxInvoiceRouter = router({
           eventId: (src.EventID || "") as string,
           vatIncluded: src.VATIncluded === "TRUE",
           discountAmount: parseFloat(src.DiscountAmount) || 0,
+          // TI-WHT: ใบวางบิล = % ตามใบ · ใบเสนอราคา = ค่าเริ่มต้นของลูกค้า (DefaultWHTPercent)
+          whtPercent: input.billingId
+            ? parseFloat(src.WHTPercent) || 0
+            : parseFloat((src.CustomerID ? await sheets.getCustomerById(src.CustomerID).catch(() => null) : null)?.DefaultWHTPercent || "") || 0,
+          /** TI-PAY: รับเงินที่ใบวางบิลไปแล้ว → ฟอร์มไม่เปิดช่องรับชำระซ้ำ */
+          sourcePaidAmount: input.billingId ? parseFloat(src.PaidAmount) || 0 : 0,
           // SALE-17: ใบออกแทนฉบับที่ยกเลิก → อ้างเลขฉบับเดิม (create เติมให้อีกชั้น — ไม่ใส่ซ้ำในฟอร์ม)
           notes: (src.Notes || "") as string,
           lines: lines.map((l) => ({
@@ -490,6 +521,7 @@ export const taxInvoiceRouter = router({
           }
           await assertPeriodOpen(ctx.org.orgId, input.docDate, "ออกเลขใบกำกับภาษี"); // CTRL-01
         }
+        await assertPaymentDateOk(ctx.org.orgId, input.paymentDate); // TI-PAY: ก่อนเขียนชีต
         // SALE-05: เอกสารต้นทางเดียวกันมีใบกำกับได้ใบเดียว (ตรวจซ้ำใน lock — กดซ้ำ/2 แท็บ)
         const srcId = input.sourceBillingId || input.sourceQuotationId || "";
         let billingQuotationId = ""; // ใบวางบิลที่มาจากใบเสนอราคา → ใบกำกับอ้างใบเสนอราคาด้วย (เหมือน convertFromBilling)
@@ -559,6 +591,7 @@ export const taxInvoiceRouter = router({
             VATAmount: totals.vatAmount,
             VATIncluded: input.vatIncluded ? "TRUE" : "FALSE",
             GrandTotal: totals.grandTotal,
+            ...whtFields(totals.subtotal, input.whtPercent ?? 0),
             Notes: withReplacementNote(input.notes || "", sourceNote),
             PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
             PreparedByUserId: ctx.session.userId,
@@ -693,6 +726,8 @@ export const taxInvoiceRouter = router({
       await assertVatAllowed(ctx.org.orgId, true, "ใบกำกับภาษี"); // DOC-06
 
       const sheets = await getSheetsService(ctx.org.orgId);
+      await ensureTabsCached(sheets, ctx.org.orgId); // TI-WHT: คอลัมน์ WHTPercent/WHTAmount ในชีตเก่า
+      await assertPaymentDateOk(ctx.org.orgId, input.paymentDate); // TI-PAY: ก่อนเขียนชีต
       const existing = await sheets.getTaxInvoiceById(input.taxInvoiceId);
       if (!existing) {
         throw new TRPCError({ code: "NOT_FOUND", message: "ไม่พบใบกำกับภาษี" });
@@ -735,6 +770,8 @@ export const taxInvoiceRouter = router({
             VATAmount: totals.vatAmount,
             VATIncluded: input.vatIncluded ? "TRUE" : "FALSE",
             GrandTotal: totals.grandTotal,
+            // TI-WHT: ไม่ส่ง % มา = คงค่าเดิม (คิดยอดใหม่จากฐานภาษีใหม่)
+            ...whtFields(totals.subtotal, input.whtPercent ?? (parseFloat(existing.WHTPercent) || 0)),
             Notes: input.notes || "",
             UpdatedAt: new Date().toISOString(),
           },
@@ -1208,6 +1245,9 @@ export const taxInvoiceRouter = router({
           VATAmount: parseFloat(billing.VATAmount) || 0,
           VATIncluded: billing.VATIncluded || "FALSE",
           GrandTotal: parseFloat(billing.GrandTotal) || 0,
+          // TI-WHT: หัก ณ ที่จ่ายตามใบวางบิล (ไม่หัก = เว้นว่าง)
+          WHTPercent: parseFloat(billing.WHTPercent) || "",
+          WHTAmount: parseFloat(billing.WHTPercent) ? parseFloat(billing.WHTAmount) || 0 : "",
           // SALE-17: ใบออกแทนฉบับที่ยกเลิก → อ้างเลขฉบับเดิม + เหตุผล
           Notes: withReplacementNote(billing.Notes || "", replacementNote(sameSourceTis)),
           PreparedBy: ctx.session.documentName || "", // ชื่อบนเอกสาร (ตั้งได้ที่ โปรไฟล์ของฉัน)
@@ -1471,6 +1511,8 @@ export const taxInvoiceRouter = router({
             message: `บันทึกการชำระเงินไม่ได้ — สถานะปัจจุบัน: ${fresh.Status} (ต้อง issued)`,
           });
         }
+        // PRE-01 (CTRL-01): วันที่รับเงิน (ใหม่ และเดิมถ้าแก้ไข) ต้องไม่อยู่ในงวดที่ปิดแล้ว
+        await assertPaymentDateOk(ctx.org.orgId, input.paidDate, fresh.PaidDate);
 
         const now = new Date().toISOString();
         await sheets.updateById(

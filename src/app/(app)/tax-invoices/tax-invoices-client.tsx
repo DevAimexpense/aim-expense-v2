@@ -67,6 +67,8 @@ type Row = {
   subtotal: number;
   vatAmount: number;
   grandTotal: number;
+  /** TI-WHT: % หัก ณ ที่จ่ายบนเอกสาร */
+  whtPercent?: number;
   isPaid: boolean;
   /** UX-02: เหตุผลที่รีเซ็ตไม่ได้ (จาก server — กติกาเดียวกับตอนกด) */
   resetBlockReason?: string | null;
@@ -456,6 +458,7 @@ export function TaxInvoicesClient() {
                   return (
                     <tr
                       key={r.taxInvoiceId}
+                      data-row-href={`/tax-invoices/${r.taxInvoiceId}`}
                       className={r.status === "void" ? "doc-row-void" : undefined}
                       style={selected.has(r.taxInvoiceId) ? { background: "#eff6ff" } : undefined}
                     >
@@ -557,6 +560,7 @@ export function TaxInvoicesClient() {
                 }
               : undefined
           }
+          docWhtPercent={dialog.row.whtPercent}
           onClose={() => setDialog(null)}
           onSuccess={() => {
             const row = dialog.row;

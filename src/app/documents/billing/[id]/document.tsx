@@ -816,7 +816,7 @@ function DocPage({
                 <span className="num">−{formatMoney(header.whtAmount)}</span>
               </div>
               <div className="totals-row-line receive">
-                <span>ยอดที่ลูกค้าจ่ายจริง:</span>
+                <span>ยอดชำระ:</span>
                 <span className="num">
                   {formatMoney(header.amountReceivable)}
                 </span>

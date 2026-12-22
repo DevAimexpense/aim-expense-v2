@@ -371,7 +371,7 @@ export function ReceiptsClient() {
               </tr>
             )}
             {ready.map((b) => (
-              <tr key={b.billingId}>
+              <tr key={b.billingId} data-row-href={`/billings/${b.billingId}`}>
                 <td>
                   <Link href={`/billings/${b.billingId}`} style={{ color: "#2563eb", fontFamily: "ui-monospace" }}>
                     {b.docNumber}
@@ -453,6 +453,8 @@ export function ReceiptsClient() {
                 return (
                   <tr
                     key={b.billingId}
+                    data-row-href={`/documents/receipt/${b.billingId}`}
+                    data-row-target="_blank"
                     className={b.status === "void" ? "doc-row-void" : undefined}
                     style={selected.has(b.billingId) ? { background: "#eff6ff" } : undefined}
                   >

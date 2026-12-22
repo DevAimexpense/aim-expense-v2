@@ -4,9 +4,9 @@
 import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 // SALE-02: ฟอร์มออกใบลดหนี้/ใบเพิ่มหนี้ — กรอก "มูลค่าที่ถูกต้อง (ก่อน VAT)" ระบบคิดผลต่าง + VAT ของผลต่าง
 // พรีวิว = ค่าที่บันทึก (ใช้ computeNote ชุดเดียวกับ server)
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc/client";
 import { todayBangkok, formatDate } from "@/lib/utils/date";
 import DateInput from "@/components/shared/date-input";
@@ -23,7 +23,6 @@ export function NewCreditNoteClient({
   sourceType: "tax_invoice" | "receipt";
   sourceId: string;
 }) {
-  const router = useRouter();
   const info = trpc.creditNote.sourceInfo.useQuery({ sourceType, sourceId }, { enabled: !!sourceId, retry: false });
   const createMut = trpc.creditNote.create.useMutation();
   const [kind, setKind] = useState<NoteKind>(initialKind);
@@ -33,6 +32,14 @@ export function NewCreditNoteClient({
   const [reason, setReason] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // LEAVE-01: กรอกค้างแล้วออก → ถามก่อน (ไม่มีปุ่มบันทึกในหน้าต่าง — ออกใบต้องยืนยันยอดก่อนเสมอ)
+  const boxRef = useRef<HTMLDivElement>(null);
+  const guard = useLeaveGuard({
+    formRef: boxRef,
+    value: { kind, docDate, correct, reasonCode, reason, description },
+    saveLabel: null,
+    backFallback: "/credit-notes",
+  });
 
   const calc = useMemo(() => {
     if (!info.data || correct.trim() === "") return null;
@@ -86,7 +93,8 @@ export function NewCreditNoteClient({
       if (res.warning) void appAlert(`⚠️ ${res.warning}`);
       if (win) win.location.href = `/documents/credit-note/${res.noteId}`;
       else window.open(`/documents/credit-note/${res.noteId}`, "_blank", "noopener");
-      router.push("/credit-notes");
+      // LEAVE-02: แทนที่ชั้นกันของปุ่มย้อนกลับ (ไม่ค้างฟอร์มเปล่าใน history)
+      guard.finish("/credit-notes", null);
     } catch (e) {
       win?.close();
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
@@ -109,7 +117,7 @@ export function NewCreditNoteClient({
 
       {error && <div className="app-error-msg">{error}</div>}
 
-      <div className="app-card" style={{ display: "grid", gap: "0.875rem" }}>
+      <div ref={boxRef} className="app-card" style={{ display: "grid", gap: "0.875rem" }}>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           {(["credit", "debit"] as const).map((k) => (
             <button

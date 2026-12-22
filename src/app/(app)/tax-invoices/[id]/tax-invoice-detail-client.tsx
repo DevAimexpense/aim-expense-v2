@@ -524,6 +524,18 @@ export function TaxInvoiceDetailClient({
             <span>ยอดรวมสุทธิ:</span>
             <span className="num">{formatTHB(header.grandTotal)}</span>
           </div>
+          {header.whtPercent > 0 && (
+            <>
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: "0.5rem", color: "#b91c1c" }}>
+                <span>หัก ณ ที่จ่าย {header.whtPercent}%:</span>
+                <span className="num">−{formatTHB(header.whtAmount)}</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: "0.25rem", fontWeight: 700, color: "#15803d" }}>
+                <span>ยอดชำระ:</span>
+                <span className="num">{formatTHB(header.grandTotal - header.whtAmount)}</span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -750,6 +762,7 @@ export function TaxInvoiceDetailClient({
                 }
               : undefined
           }
+          docWhtPercent={header.whtPercent}
           onClose={() => setShowPaymentModal(false)}
           onSuccess={() => {
             setShowPaymentModal(false);

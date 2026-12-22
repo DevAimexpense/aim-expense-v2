@@ -9,6 +9,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
+import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
+import { saveTiPayment, TiPaymentFields, useTiPayment } from "../payment-fields";
 import {
   blockEnterSubmit,
   DocCustomerBlock,
@@ -24,6 +26,7 @@ import {
   DocSectionTitle,
   DocSummary,
   DocTotalHero,
+  docWhtRows,
 } from "@/components/documents/doc-form-layout";
 
 const round2 = roundMoney; // RPT-09
@@ -94,6 +97,8 @@ export interface InitialTaxInvoiceData {
   eventId: string;
   vatIncluded: boolean;
   discountAmount: number;
+  /** TI-WHT: ลูกค้าหัก ณ ที่จ่ายเรา (%) */
+  whtPercent?: number;
   notes: string;
   lines: {
     description: string;
@@ -114,6 +119,8 @@ interface Props {
   resetReason?: string;
   /** TI-RESET: เลขเดิมของใบที่ออกแล้ว (แสดงบนหน้า/ปุ่ม) */
   reissueNumber?: string;
+  /** TI-PAY-01: หน้าแก้ไขร่าง — ยอดที่ใบวางบิลต้นทางรับไปแล้ว (โหมดสร้างใช้จาก prefill) */
+  sourcePaidAmount?: number;
 }
 
 type FormState = {
@@ -124,6 +131,7 @@ type FormState = {
   eventId: string;
   vatIncluded: boolean;
   discountAmount: number;
+  whtPercent: number;
   notes: string;
   lines: LineState[];
 };
@@ -137,6 +145,7 @@ function toForm(d?: Omit<InitialTaxInvoiceData, "taxInvoiceId" | "docNumber" | "
     eventId: d?.eventId || "",
     vatIncluded: d?.vatIncluded ?? false,
     discountAmount: d?.discountAmount || 0,
+    whtPercent: d?.whtPercent || 0,
     notes: d?.notes || "",
     lines: (d?.lines?.length ? d.lines : [emptyLine()]).map((l) => ({ id: newLineId(), ...l })),
   };
@@ -149,6 +158,7 @@ export function NewTaxInvoiceClient({
   fromQuotation,
   resetReason,
   reissueNumber,
+  sourcePaidAmount: sourcePaidAmountProp,
 }: Props) {
   const router = useRouter();
   const utils = trpc.useUtils();
@@ -162,6 +172,7 @@ export function NewTaxInvoiceClient({
 
   const createMut = trpc.taxInvoice.create.useMutation();
   const updateMut = trpc.taxInvoice.update.useMutation();
+  const recordPayMut = trpc.taxInvoice.recordPayment.useMutation();
 
   // สร้างจากใบวางบิล/ใบเสนอราคา: เติมข้อมูลในฟอร์มให้ตรวจก่อน แล้วกด "บันทึกเอกสาร" = ออกเลข (ไม่สร้างร่างล่วงหน้า)
   const fromSource = !!(fromBilling || fromQuotation);
@@ -193,6 +204,39 @@ export function NewTaxInvoiceClient({
     [form.lines, form.vatIncluded, form.discountAmount],
   );
   const sumLines = round2(totals.lineTotals.reduce((a, b) => a + b, 0));
+  // TI-WHT: สูตรเดียวกับใบวางบิล (ฐานภาษี × %)
+  const whtAmount = round2((totals.subtotal * form.whtPercent) / 100);
+  const amountReceivable = round2(totals.grandTotal - whtAmount);
+
+  // TI-PAY: รับชำระพร้อมออกใบ (ไม่ใช้ตอนรีเซ็ต · ใบวางบิลต้นทางรับเงินไปแล้ว = ไม่เปิดซ้ำ)
+  const sourcePaidAmount = sourcePaidAmountProp || prefill.data?.data?.sourcePaidAmount || 0;
+  const canPayHere = !reissueNumber && !(sourcePaidAmount > 0);
+  const [payOn, setPayOn] = useState(false);
+  const pay = useTiPayment({
+    subtotal: totals.subtotal,
+    grandTotal: totals.grandTotal,
+    defaultDate: form.docDate,
+    docWhtPercent: form.whtPercent,
+    lockWht: true,
+  });
+  const paying = canPayHere && payOn;
+
+  // LEAVE-01: ออกจากหน้าโดยยังไม่บันทึก → ถามก่อน
+  const formRef = useRef<HTMLFormElement>(null);
+  const guard = useLeaveGuard({
+    formRef,
+    value: { form, pay: paying ? pay.snapshot : null },
+    note: reissueNumber
+      ? `บันทึก = ออกใบกำกับภาษีใหม่ด้วยเลขเดิม ${reissueNumber}`
+      : "บันทึก = ออกเลขใบกำกับภาษีทันที (ลบเลขไม่ได้ — ยกเลิกได้ด้วยการ void)",
+    backFallback: "/tax-invoices",
+  });
+
+  const handleCustomerChange = (customerId: string) => {
+    const c = customers.find((x) => x.customerId === customerId);
+    // ค่าเริ่มต้นหัก ณ ที่จ่ายจากข้อมูลลูกค้า (เหมือนใบวางบิล) — เฉพาะสร้างใหม่
+    setForm((f) => ({ ...f, customerId, whtPercent: mode === "create" && c ? c.defaultWHTPercent || 0 : f.whtPercent }));
+  };
 
   const updateLine = (id: string, patch: Partial<LineState>) => {
     setForm((f) => ({
@@ -226,6 +270,11 @@ export function NewTaxInvoiceClient({
         return `รายการที่ ${idx + 1}: ส่วนลด % ต้องอยู่ระหว่าง 0-100`;
     }
     if (form.discountAmount < 0) return "ส่วนลดท้ายบิลต้องไม่ติดลบ";
+    if (form.whtPercent < 0 || form.whtPercent > 15) return "หัก ณ ที่จ่ายต้องอยู่ระหว่าง 0-15%";
+    if (paying) {
+      const pv = pay.validate({ requirePositive: true });
+      if (pv) return `การรับชำระเงิน: ${pv}`;
+    }
     if (selectedCustomer && !selectedCustomer.taxId)
       return "ลูกค้านี้ไม่มีเลขประจำตัวผู้เสียภาษี — เพิ่มที่หน้าลูกค้าก่อน จึงจะออกใบกำกับภาษีได้";
     return null;
@@ -234,6 +283,7 @@ export function NewTaxInvoiceClient({
   const submitLock = useRef(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const leaveTo = guard.takeLeaveTarget(); // มาจากปุ่ม "บันทึกแล้วออก" (ต้องอ่านก่อน await)
     setError(null);
     const v = validate();
     if (v) {
@@ -249,6 +299,9 @@ export function NewTaxInvoiceClient({
       projectName: form.projectName.trim() || undefined,
       vatIncluded: form.vatIncluded,
       discountAmount: form.discountAmount,
+      whtPercent: form.whtPercent,
+      // TI-PAY: server ตรวจวันที่รับเงิน (อนาคต/งวดปิด) ก่อนออกเลข
+      paymentDate: paying ? pay.paidDate : undefined,
       notes: form.notes.trim() || undefined,
       lines: form.lines.map((l) => ({
         description: l.description.trim(),
@@ -285,12 +338,26 @@ export function NewTaxInvoiceClient({
         r = res;
         id = res.taxInvoiceId;
       }
+      // TI-PAY: ใบออกเลขแล้ว → บันทึกรับชำระ (ไฟล์แนบ → ยอด) · ไม่สำเร็จ = ใบยังอยู่ ไปบันทึกซ้ำที่หน้าเอกสารได้
+      let payError: string | null = null;
+      if (paying) {
+        try {
+          await saveTiPayment(pay, id, (input) => recordPayMut.mutateAsync(input));
+        } catch (pe) {
+          payError = pe instanceof Error ? pe.message : "เกิดข้อผิดพลาด";
+        }
+      }
       utils.taxInvoice.list.invalidate();
       utils.taxInvoice.getById.invalidate({ taxInvoiceId: id });
       if (fromBilling) utils.billing.invalidate();
-      // CTRL-13: งวด ภ.พ.30 ที่ยื่นไปแล้ว → เตือน (เด้งเฉพาะมีคำเตือน — DLG-01)
-      if (r.warning) void appAlert(`บันทึกใบกำกับภาษี ${r.docNumber} แล้ว\n\n⚠️ ${r.warning}`);
-      router.push(`/tax-invoices/${id}`);
+      // CTRL-13: งวด ภ.พ.30 ที่ยื่นไปแล้ว → เตือน (เด้งเฉพาะมีคำเตือน/ผิดพลาด — DLG-01)
+      const notes = [
+        r.warning ? `⚠️ ${r.warning}` : "",
+        payError ? `❌ บันทึกการรับชำระไม่สำเร็จ: ${payError}\nกด "บันทึกการชำระเงิน" ที่หน้าเอกสารเพื่อบันทึกอีกครั้ง` : "",
+      ].filter(Boolean);
+      if (notes.length) void appAlert(`บันทึกใบกำกับภาษี ${r.docNumber} แล้ว\n\n${notes.join("\n\n")}`);
+      // รับชำระไม่สำเร็จ → ไปหน้าเอกสาร (บันทึกซ้ำได้) แทนปลายทางที่เลือกไว้
+      guard.finish(`/tax-invoices/${id}`, payError ? null : leaveTo);
     } catch (e) {
       submitLock.current = false;
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
@@ -298,7 +365,7 @@ export function NewTaxInvoiceClient({
     }
   };
 
-  const isLoading = createMut.isPending || updateMut.isPending;
+  const isLoading = createMut.isPending || updateMut.isPending || recordPayMut.isPending || pay.uploading !== "";
 
   if (fromSource && !prefilledRef.current) {
     const label = fromBilling ? "ใบวางบิล" : "ใบเสนอราคา";
@@ -335,7 +402,7 @@ export function NewTaxInvoiceClient({
 
   return (
     <div className="app-page">
-      <form onSubmit={handleSubmit} onKeyDown={blockEnterSubmit}>
+      <form ref={formRef} onSubmit={handleSubmit} onKeyDown={blockEnterSubmit}>
         <DocFormTopBar
           icon="🧮"
           title={reissueNumber ? "รีเซ็ตเพื่อแก้ไขใบกำกับภาษี" : mode === "edit" ? "แก้ไขใบกำกับภาษี" : "สร้างใบกำกับภาษี"}
@@ -361,7 +428,7 @@ export function NewTaxInvoiceClient({
               <DocCustomerBlock
                 customers={customers}
                 value={form.customerId}
-                onChange={(id) => setForm({ ...form, customerId: id })}
+                onChange={handleCustomerChange}
                 addressOf={(c) => c.address || c.billingAddress || ""}
                 warning={customerWarning}
               />
@@ -597,10 +664,47 @@ export function NewTaxInvoiceClient({
                   { key: "vat", label: "ภาษีมูลค่าเพิ่ม 7%", value: totals.vatAmount },
                 ]}
                 grand={totals.grandTotal}
+                after={docWhtRows({
+                  percent: form.whtPercent,
+                  onChange: (v) => setForm((f) => ({ ...f, whtPercent: v })),
+                  amount: whtAmount,
+                  net: amountReceivable,
+                })}
               />
             }
           />
         </DocFormSheet>
+
+        {canPayHere ? (
+          <section className="app-card docf-pay" aria-labelledby="docf-pay-title">
+            <div className="docf-pay-head">
+              <h2 id="docf-pay-title" className="docf-pay-title">
+                การรับชำระเงิน
+              </h2>
+              {payOn ? (
+                <button type="button" className="app-btn app-btn-ghost app-btn-sm" onClick={() => setPayOn(false)}>
+                  ไม่บันทึกตอนนี้
+                </button>
+              ) : (
+                <button type="button" className="app-btn app-btn-secondary app-btn-sm" onClick={() => setPayOn(true)}>
+                  + บันทึกการรับชำระเงิน
+                </button>
+              )}
+            </div>
+            {payOn ? (
+              <>
+                <p className="docf-pay-hint">บันทึกพร้อมเอกสาร — ยอดรับคำนวณตามยอดรวมด้านบนให้อัตโนมัติ (แก้ได้)</p>
+                <TiPaymentFields p={pay} subtotal={totals.subtotal} grandTotal={totals.grandTotal} idPrefix="tipay-form" />
+              </>
+            ) : (
+              <p className="docf-pay-hint">ลูกค้าจ่ายแล้ว? บันทึกรับเงินพร้อมออกใบได้เลย · หรือบันทึกทีหลังที่หน้าเอกสาร</p>
+            )}
+          </section>
+        ) : sourcePaidAmount > 0 ? (
+          <div className="docf-warn" style={{ marginTop: "1rem" }}>
+            💰 {sourceLabel || "ใบวางบิลต้นทาง"} รับเงินแล้ว {formatTHB(sourcePaidAmount)} บาท — การรับชำระบันทึกที่ใบวางบิล ไม่ต้องบันทึกซ้ำที่ใบกำกับภาษี
+          </div>
+        ) : null}
 
         <DocFormBottomBar
           closeHref={closeHref}

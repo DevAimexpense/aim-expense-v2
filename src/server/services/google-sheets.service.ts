@@ -328,6 +328,9 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     "PaymentRecordedAt", // ISO timestamp
     "PdfFor", // UpdatedAt ของข้อมูลที่ใช้สร้าง PdfUrl — ไม่ตรง = ต้องบันทึกใหม่
     "PdfContentFor", // CTRL-10: ลายนิ้วมือเนื้อหาที่พิมพ์ — ตรง = ไม่ต้องมีไฟล์เวอร์ชันใหม่
+    // TI-WHT (22/12/2569): ลูกค้าหัก ณ ที่จ่ายเรา — พิมพ์ใต้ยอดรวม + ยอดชำระ (เหมือนใบวางบิล)
+    "WHTPercent",
+    "WHTAmount", // = Subtotal × WHTPercent / 100
   ],
   [SHEET_TABS.TAX_INVOICE_LINES]: [
     "LineID",

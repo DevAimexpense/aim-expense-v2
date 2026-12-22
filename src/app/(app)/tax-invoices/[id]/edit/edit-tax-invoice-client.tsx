@@ -31,6 +31,9 @@ export function EditTaxInvoiceClient({
   taxInvoiceId: string;
 }) {
   const detail = trpc.taxInvoice.getById.useQuery({ taxInvoiceId });
+  // TI-PAY-01: ร่างค้างที่มาจากใบวางบิล — ใบวางบิลรับเงินไปแล้ว (ข้อมูลเก่า) ห้ามเปิดช่องรับชำระซ้ำ
+  const srcBillingId = detail.data?.header.status === "draft" ? detail.data.header.sourceBillingId : "";
+  const srcBilling = trpc.billing.getById.useQuery({ billingId: srcBillingId }, { enabled: !!srcBillingId });
   const [reasonDraft, setReasonDraft] = useState("");
   const [resetReason, setResetReason] = useState<string | null>(null);
 
@@ -126,6 +129,7 @@ export function EditTaxInvoiceClient({
     eventId: header.eventId,
     vatIncluded: header.vatIncluded,
     discountAmount: header.discountAmount,
+    whtPercent: header.whtPercent,
     notes: header.notes,
     lines: lines.map((l) => ({
       description: l.description,
@@ -137,10 +141,19 @@ export function EditTaxInvoiceClient({
     })),
   };
 
+  if (srcBillingId && srcBilling.isLoading) {
+    return (
+      <div className="app-page">
+        <div className="app-card">กำลังโหลด...</div>
+      </div>
+    );
+  }
+
   return (
     <NewTaxInvoiceClient
       mode="edit"
       initial={initial}
+      sourcePaidAmount={srcBilling.data?.header.paidAmount || 0}
       resetReason={issued ? resetReason || undefined : undefined}
       reissueNumber={issued ? header.docNumber : undefined}
     />

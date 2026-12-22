@@ -1,6 +1,7 @@
 "use client";
 
 
+import { rowOpen } from "@/components/ui/row-link";
 import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
@@ -306,7 +307,7 @@ export default function ExpensesPage() {
                 const hasDocumentation = p.documentType === "id_card" || p.documentType === "substitute_receipt";
                 const canAttachReceipt = p.status === "approved" || p.status === "paid" || p.status === "cleared";
                 return (
-                  <tr key={p.paymentId}>
+                  <tr key={p.paymentId} {...rowOpen(() => setViewPaymentId(p.paymentId))}>
                     <td>
                       <div
                         style={{ fontWeight: 500, cursor: "pointer", color: "#2563eb" }}

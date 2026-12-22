@@ -83,7 +83,7 @@ export function CreditNotesClient() {
             {rows.map((n) => {
               const sign = n.kind === "credit" ? -1 : 1;
               return (
-                <tr key={n.noteId}>
+                <tr key={n.noteId} data-row-href={`/documents/credit-note/${n.noteId}`} data-row-target="_blank">
                   <td style={{ fontFamily: "ui-monospace", fontWeight: 600 }}>
                     <span style={n.status === "void" ? { textDecoration: "line-through", color: "#94a3b8" } : undefined}>
                       {n.docNumber}

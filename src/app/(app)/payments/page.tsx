@@ -1,6 +1,7 @@
 "use client";
 
 
+import { rowOpen } from "@/components/ui/row-link";
 import { appPrompt } from "@/components/ui/app-dialog";
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
@@ -251,7 +252,13 @@ export default function PaymentsPage() {
                 const s = STATUS_LABEL[p.status] || STATUS_LABEL.pending;
                 const t = TYPE_LABEL[p.expenseType] || TYPE_LABEL.account;
                 return (
-                  <tr key={p.paymentId}>
+                  <tr
+                    key={p.paymentId}
+                    {...rowOpen(() => {
+                      setEditingId(p.paymentId);
+                      setShowModal(true);
+                    })}
+                  >
                     <td>
                       <div style={{ fontWeight: 500 }}>{p.description}</div>
                       {p.pctWTH > 0 && (

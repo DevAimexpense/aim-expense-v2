@@ -14,7 +14,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 type Req =
   | { id: number; kind: "confirm"; message: string; confirmLabel?: string; danger?: boolean; resolve: (v: boolean) => void }
   | { id: number; kind: "prompt"; message: string; defaultValue: string; resolve: (v: string | null) => void }
-  | { id: number; kind: "alert"; message: string; resolve: () => void };
+  | { id: number; kind: "alert"; message: string; resolve: () => void }
+  | { id: number; kind: "leave"; message: string; note?: string; saveLabel?: string; resolve: (v: LeaveChoice) => void };
+
+/** LEAVE-01: ผลของหน้าต่าง "ยังไม่ได้บันทึก" */
+export type LeaveChoice = "stay" | "discard" | "save";
 
 let queue: Req[] = [];
 let seq = 0;
@@ -47,6 +51,24 @@ export function appAlert(message: string): Promise<void> {
   return new Promise((resolve) => push({ id: ++seq, kind: "alert", message, resolve }));
 }
 
+/**
+ * LEAVE-01: ออกจากฟอร์มที่ยังไม่ได้บันทึก — 3 ทาง: อยู่หน้านี้ต่อ / ออกโดยไม่บันทึก / บันทึกแล้วออก
+ * ไม่ส่ง saveLabel = ไม่มีปุ่มบันทึก (ฟอร์มที่บันทึกจากหน้าต่างนี้ไม่ได้)
+ */
+export function appLeaveConfirm(opts?: { message?: string; note?: string; saveLabel?: string }): Promise<LeaveChoice> {
+  if (typeof window === "undefined") return Promise.resolve("stay");
+  return new Promise((resolve) =>
+    push({
+      id: ++seq,
+      kind: "leave",
+      message: opts?.message || "ข้อมูลที่กรอกหรือแก้ไขไว้จะหายไป ถ้าออกจากหน้านี้โดยไม่บันทึก",
+      note: opts?.note,
+      saveLabel: opts?.saveLabel,
+      resolve,
+    }),
+  );
+}
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
@@ -60,10 +82,11 @@ export function AppDialogHost() {
   const items = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
   const current = items[0];
   if (!current) return null;
+  if (current.kind === "leave") return <LeaveView key={current.id} req={current} />;
   return <DialogView key={current.id} req={current} />;
 }
 
-function DialogView({ req }: { req: Req }) {
+function DialogView({ req }: { req: Exclude<Req, { kind: "leave" }> }) {
   const [text, setText] = useState(req.kind === "prompt" ? req.defaultValue : "");
   const okRef = useRef<HTMLButtonElement>(null);
 
@@ -143,6 +166,71 @@ function DialogView({ req }: { req: Req }) {
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * LEAVE-01: หน้าต่าง "ยังไม่ได้บันทึก"
+ * โฟกัสเริ่มที่ "อยู่หน้านี้ต่อ" — กด Enter/Esc พลาดแล้วไม่เสียข้อมูล และไม่ออกเลขเอกสารโดยไม่ตั้งใจ
+ */
+function LeaveView({ req }: { req: Extract<Req, { kind: "leave" }> }) {
+  const stayRef = useRef<HTMLButtonElement>(null);
+  const done = (v: LeaveChoice) => {
+    pop(req.id);
+    req.resolve(v);
+  };
+  useEffect(() => {
+    stayRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        done("stay");
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="app-modal-backdrop" style={{ zIndex: 70 }} onClick={(e) => e.target === e.currentTarget && done("stay")}>
+      <div
+        className="app-modal"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="app-leave-title"
+        aria-describedby="app-leave-msg"
+        style={{ maxWidth: 480 }}
+      >
+        <div className="app-modal-header">
+          <h3 id="app-leave-title" className="app-modal-title">
+            ยังไม่ได้บันทึก
+          </h3>
+          <button type="button" className="app-btn app-btn-ghost app-btn-icon" aria-label="ปิด (อยู่หน้านี้ต่อ)" onClick={() => done("stay")}>
+            ✕
+          </button>
+        </div>
+        <div className="app-modal-body" style={{ display: "grid", gap: "0.5rem" }}>
+          <p id="app-leave-msg" style={{ margin: 0, fontSize: "0.9375rem", color: "#334155", lineHeight: 1.6 }}>
+            {req.message}
+          </p>
+          {req.note && <p style={{ margin: 0, fontSize: "0.8125rem", color: "#64748b", lineHeight: 1.5 }}>{req.note}</p>}
+        </div>
+        <div className="app-modal-footer app-leave-footer">
+          <button ref={stayRef} type="button" className="app-btn app-btn-secondary" onClick={() => done("stay")}>
+            อยู่หน้านี้ต่อ
+          </button>
+          <span className="app-leave-spacer" />
+          <button type="button" className="app-btn app-btn-ghost app-leave-discard" onClick={() => done("discard")}>
+            ออกโดยไม่บันทึก
+          </button>
+          {req.saveLabel && (
+            <button type="button" className="app-btn app-btn-primary" onClick={() => done("save")}>
+              {req.saveLabel}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

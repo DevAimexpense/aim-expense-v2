@@ -32,6 +32,9 @@ interface DocData {
     vatAmount: number;
     vatIncluded: boolean;
     grandTotal: number;
+    /** TI-WHT: ลูกค้าหัก ณ ที่จ่ายเรา */
+    whtPercent?: number;
+    whtAmount?: number;
     notes: string;
     preparedBy: string;
     issuedAt: string;
@@ -434,6 +437,17 @@ export function TaxInvoiceDocument({
           gap: 1rem;
           padding: 0.25rem 0;
         }
+        .totals-row-line.wht {
+          color: #dc2626;
+          margin-top: 0.5rem;
+        }
+        .totals-row-line.receive {
+          font-weight: 700;
+          color: #15803d;
+          border-top: 1px solid #cbd5e1;
+          padding-top: 0.5rem;
+          margin-top: 0.25rem;
+        }
         .totals-row-line.grand {
           border-top: 2px solid #b91c1c;
           margin-top: 0.5rem;
@@ -727,6 +741,18 @@ function DocPage({
             <span>ยอดรวมสุทธิ:</span>
             <span className="num">{formatMoney(header.grandTotal)}</span>
           </div>
+          {(header.whtPercent ?? 0) > 0 && (
+            <>
+              <div className="totals-row-line wht">
+                <span>หัก ณ ที่จ่าย {header.whtPercent}%:</span>
+                <span className="num">−{formatMoney(header.whtAmount ?? 0)}</span>
+              </div>
+              <div className="totals-row-line receive">
+                <span>ยอดชำระ:</span>
+                <span className="num">{formatMoney(header.grandTotal - (header.whtAmount ?? 0))}</span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
