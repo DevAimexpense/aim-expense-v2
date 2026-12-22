@@ -10,6 +10,8 @@ import { appConfirm } from "@/components/ui/app-dialog";
 import { useMemo, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { formatDate } from "@/lib/utils/date";
+import { useFileDrop } from "@/components/shared/file-drop-zone";
+import { UPLOAD_ACCEPT } from "@/lib/security/upload-types";
 
 const MONTHS_TH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const MONTHS_TH_FULL = [
@@ -75,7 +77,7 @@ export function StatementsClient({ isAdmin, userId }: { isAdmin: boolean; userId
     return { done, total: banks.length, files: rows.length };
   };
 
-  const upload = async (files: FileList | null, companyBankId: string) => {
+  const upload = async (files: File[] | null, companyBankId: string) => {
     if (!files || files.length === 0) return;
     if (companyBankId === OTHER && !otherLabel.trim()) {
       setError("กรุณาระบุชื่อบัญชี/ธนาคาร ก่อนอัปโหลด statement ของบัญชีอื่น");
@@ -261,6 +263,7 @@ export function StatementsClient({ isAdmin, userId }: { isAdmin: boolean; userId
                   uploading={uploading === b.companyBankId}
                   disabled={!!uploading}
                   onPick={(files) => upload(files, b.companyBankId)}
+                  onReject={setError}
                 >
                   {fileList(rows)}
                 </BankRow>
@@ -273,6 +276,7 @@ export function StatementsClient({ isAdmin, userId }: { isAdmin: boolean; userId
               uploading={uploading === OTHER}
               disabled={!!uploading}
               onPick={(files) => upload(files, OTHER)}
+              onReject={setError}
               extra={
                 <input
                   type="text"
@@ -306,6 +310,7 @@ function BankRow({
   uploading,
   disabled,
   onPick,
+  onReject,
   extra,
   children,
 }: {
@@ -314,13 +319,30 @@ function BankRow({
   done: boolean;
   uploading: boolean;
   disabled: boolean;
-  onPick: (files: FileList | null) => void;
+  onPick: (files: File[]) => void;
+  /** UPLOAD-01: ไฟล์ที่ไม่ใช่ PDF/JPG/PNG จริง — ไม่อัปโหลด แจ้งเหตุผล */
+  onReject: (message: string) => void;
   extra?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  // UPLOAD-01: ลากไฟล์มาวางที่แถวบัญชีได้ (หลายไฟล์) · ตรวจชนิดจากเนื้อไฟล์ก่อนอัปโหลด
+  const { dragging, dropProps, accept } = useFileDrop({
+    onFiles: onPick,
+    onError: (m) => m && onReject(m),
+    disabled,
+    multiple: true,
+  });
   return (
-    <div style={{ border: `1px solid ${done ? "#bbf7d0" : "#e2e8f0"}`, borderRadius: "0.625rem", padding: "0.75rem 0.875rem" }}>
+    <div
+      {...dropProps}
+      style={{
+        border: dragging ? "2px solid #16a34a" : `1px solid ${done ? "#bbf7d0" : "#e2e8f0"}`,
+        background: dragging ? "#f0fdf4" : undefined,
+        borderRadius: "0.625rem",
+        padding: "0.75rem 0.875rem",
+      }}
+    >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 600, fontSize: "0.9375rem" }}>
@@ -334,11 +356,11 @@ function BankRow({
           <input
             ref={inputRef}
             type="file"
-            accept="application/pdf,image/*"
+            accept={UPLOAD_ACCEPT}
             multiple
             hidden
             onChange={(e) => {
-              onPick(e.target.files);
+              void accept(e.target.files);
               e.target.value = "";
             }}
           />
@@ -348,7 +370,7 @@ function BankRow({
             disabled={disabled}
             onClick={() => inputRef.current?.click()}
           >
-            {uploading ? "⏳ กำลังอัปโหลด…" : done ? "+ เพิ่มไฟล์" : "⬆️ อัปโหลด statement"}
+            {uploading ? "⏳ กำลังอัปโหลด…" : dragging ? "ปล่อยไฟล์ที่นี่" : done ? "+ เพิ่มไฟล์" : "⬆️ อัปโหลด statement"}
           </button>
         </div>
       </div>

@@ -18,6 +18,8 @@ import SearchableSelect, { type SearchableSelectOption } from "@/components/sear
 import { VendorCombobox } from "@/components/vendor-combobox";
 import { fireAutoGenDoc, resolveDocTypeForPayment } from "@/lib/utils/auto-gen-doc";
 import DateInput from "@/components/shared/date-input";
+import { checkUploadFile, UPLOAD_ACCEPT } from "@/lib/security/upload-types";
+import { useWindowFileDropGuard } from "@/components/shared/file-drop-zone";
 
 // ===== Types =====
 interface Event { eventId: string; eventName: string; status: string }
@@ -213,15 +215,9 @@ export function UploadReceiptModal({ events, payees, onClose, onSuccess, attachT
   const errorWarnings = warnings.filter((w) => w.severity === "error");
 
   // ===== File handling =====
-  const validateFile = (f: File): string | null => {
-    const allowed = ["image/jpeg", "image/png", "application/pdf"];
-    if (!allowed.includes(f.type)) return "รองรับเฉพาะ jpg, png, pdf";
-    if (f.size > 10 * 1024 * 1024) return "ไฟล์ใหญ่เกิน 10 MB";
-    return null;
-  };
   const handleFileSelect = async (f: File) => {
     setError(null);
-    const err = validateFile(f);
+    const err = await checkUploadFile(f); // UPLOAD-01: PDF/JPG/PNG ตามเนื้อไฟล์จริง
     if (err) { setError(err); return; }
     setFile(f);
     await runOcr(f, "receipt");
@@ -281,6 +277,7 @@ export function UploadReceiptModal({ events, payees, onClose, onSuccess, attachT
     }
   };
 
+  useWindowFileDropGuard(); // UPLOAD-01: ปล่อยไฟล์พลาดนอกช่อง → ไม่เปิดไฟล์ทับฟอร์ม
   const handleDrop = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); const f = e.dataTransfer.files?.[0]; if (f) handleFileSelect(f); };
 
   // ===== Save =====
@@ -500,8 +497,8 @@ export function UploadReceiptModal({ events, payees, onClose, onSuccess, attachT
                     <p style={{ fontWeight: 600, fontSize: "0.875rem", color: "#0f172a", margin: 0 }}>
                       แนบใบเสร็จ / ใบกำกับภาษี — ระบบอ่านให้อัตโนมัติ
                     </p>
-                    <p style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.25rem" }}>ลากวางหรือคลิก • jpg, png, pdf (สูงสุด 10 MB)</p>
-                    <input id="receipt-file-input" type="file" accept="image/jpeg,image/png,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileSelect(f); }} style={{ display: "none" }} />
+                    <p style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.25rem" }}>ลากวางหรือคลิก • PDF, JPG หรือ PNG เท่านั้น (ไม่เกิน 10 MB)</p>
+                    <input id="receipt-file-input" type="file" accept={UPLOAD_ACCEPT} onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileSelect(f); }} style={{ display: "none" }} />
                   </div>
                 </div>
               )}

@@ -3,6 +3,8 @@
 // Prevents disguised files (e.g., .exe renamed to .pdf)
 // ===========================================
 
+import { checkUpload, type UploadMime } from "./upload-types";
+
 /** File signatures (magic bytes) for allowed types */
 const MAGIC_BYTES: Record<string, number[][]> = {
   "application/pdf": [
@@ -45,25 +47,16 @@ export const MAX_FILE_SIZES = {
 } as const;
 
 /**
- * Validate uploaded file — MIME type, magic bytes, size.
- * Call this before processing any uploaded file.
+ * Validate uploaded file — ด่านจริงฝั่ง server (UPLOAD-01: กติกาเดียวกับหน้าจอใน upload-types.ts)
+ * รับเฉพาะ PDF/JPG/PNG ตามเนื้อไฟล์จริง · PDF ที่ฝังสคริปต์ไม่รับ · โยน Error (ข้อความไทย) เมื่อไม่ผ่าน
+ * คืนชนิด/นามสกุลตามเนื้อไฟล์จริง — ใช้ตอนเก็บลง Drive แทนค่าที่เบราว์เซอร์บอก
  */
-export function validateUploadedFile(file: {
-  type: string;
-  size: number;
-}, buffer: Buffer): void {
-  // 1. MIME whitelist
-  const allowedMimes = Object.keys(MAGIC_BYTES);
-  if (!allowedMimes.includes(file.type)) {
-    throw new Error(`รองรับเฉพาะ ${allowedMimes.join(", ")}`);
-  }
-
-  // 2. Size limit
-  const maxSize = MAX_FILE_SIZES[file.type as keyof typeof MAX_FILE_SIZES];
-  if (file.size > maxSize) {
-    throw new Error(`ไฟล์ใหญ่เกิน ${maxSize / 1024 / 1024} MB`);
-  }
-
-  // 3. Magic bytes match
-  verifyFileContent(buffer, file.type);
+export function validateUploadedFile(
+  file: { type: string; size: number; name?: string },
+  buffer: Buffer,
+  opts?: { imagesOnly?: boolean },
+): { mime: UploadMime; ext: string } {
+  const r = checkUpload(file, buffer, opts);
+  if (!r.ok) throw new Error(r.error);
+  return { mime: r.mime, ext: r.ext };
 }

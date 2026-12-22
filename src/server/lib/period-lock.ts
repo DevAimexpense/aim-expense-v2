@@ -4,7 +4,7 @@
 
 import { TRPCError } from "@trpc/server";
 import { prisma } from "@/lib/prisma";
-import { readPeriodClose, isDateInClosedPeriod, thaiPeriodLabel, paymentReportDates, type PeriodCloseSettings } from "@/lib/period-close";
+import { readPeriodClose, closedPeriodMessage, paymentReportDates, type PeriodCloseSettings } from "@/lib/period-close";
 
 /** เดือนล่าสุดที่ปิด (YYYY-MM) · "" = ไม่ปิด · อ่านไม่ได้ → "" (ไม่บล็อกงานปกติเพราะ DB สะดุด) */
 export async function getClosedThrough(orgId: string): Promise<string> {
@@ -36,14 +36,8 @@ export async function assertPeriodOpen(
 ): Promise<void> {
   const list = (Array.isArray(dates) ? dates : [dates]).filter((d): d is string => !!d);
   if (list.length === 0) return;
-  const closedThrough = await getClosedThrough(orgId);
-  const hit = list.find((d) => isDateInClosedPeriod(d, closedThrough));
-  if (hit) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: `งวด ${thaiPeriodLabel(hit.slice(0, 7))} ปิดแล้ว — ${what}ไม่ได้ (รายงานที่ยื่นแล้วจะเปลี่ยน) · ให้ผู้มีสิทธิ์เปิดงวดที่ ตั้งค่าองค์กร → ปิดงวดบัญชี ก่อน`,
-    });
-  }
+  const message = closedPeriodMessage(list, await getClosedThrough(orgId), what);
+  if (message) throw new TRPCError({ code: "FORBIDDEN", message });
 }
 
 /** รายการจ่ายที่จ่ายแล้ว (ก่อน/หลังเปลี่ยน) ลงงวดที่ปิดแล้วไหม */

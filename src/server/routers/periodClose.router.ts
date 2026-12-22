@@ -25,6 +25,7 @@ import {
 import { yearMonthBangkok } from "@/lib/utils/date";
 import { getSheetsService, ensureTabsCached } from "../lib/sheets-context";
 import { resetDraftsThrough } from "../lib/ti-reset";
+import { getClosedThrough } from "../lib/period-lock";
 
 const YM = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "เดือนไม่ถูกต้อง");
 
@@ -46,6 +47,8 @@ async function savePeriod(orgId: string, _settings: unknown, period: PeriodClose
 }
 
 export const periodCloseRouter = router({
+  /** R2-03: ปิดถึงเดือนไหน — เบา ๆ ให้หน้าจอตรวจวันที่ก่อนอัปโหลดไฟล์/บันทึก (server ยังตรวจซ้ำเสมอ) */
+  status: orgProcedure.query(async ({ ctx }) => ({ closedThrough: await getClosedThrough(ctx.org.orgId) })),
   get: orgProcedure.query(async ({ ctx }) => {
     const org = await loadOrg(ctx.org.orgId);
     const canManage = canManagePeriod(ctx.session.userId, org.ownerId, org.period);

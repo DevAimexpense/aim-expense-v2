@@ -16,6 +16,8 @@ import SearchableSelect, { type SearchableSelectOption } from "@/components/sear
 import { VendorCombobox } from "@/components/vendor-combobox";
 import { fireAutoGenDoc, resolveDocTypeForPayment } from "@/lib/utils/auto-gen-doc";
 import DateInput from "@/components/shared/date-input";
+import { FileDropTarget } from "@/components/shared/file-drop-zone";
+import { checkUploadFile } from "@/lib/security/upload-types";
 
 // ===== Types =====
 interface Event { eventId: string; eventName: string; status: string }
@@ -78,9 +80,8 @@ export function ManualReceiptModal({ events, payees, onClose, onSuccess, attachT
 
   const handleIdCardUpload = async (f: File) => {
     setError(null);
-    const allowed = ["image/jpeg", "image/png", "application/pdf"];
-    if (!allowed.includes(f.type)) { setError("รองรับเฉพาะ jpg, png, pdf"); return; }
-    if (f.size > 10 * 1024 * 1024) { setError("ไฟล์ใหญ่เกิน 10 MB"); return; }
+    const bad = await checkUploadFile(f); // UPLOAD-01
+    if (bad) { setError(bad); return; }
     setIdCardStatus("processing");
     setIdCardFile(f); // เก็บไฟล์ต้นฉบับไว้ upload ตอน save
     try {
@@ -511,7 +512,11 @@ export function ManualReceiptModal({ events, payees, onClose, onSuccess, attachT
                 <SH title="🏢 ผู้ขาย / ผู้รับเงิน" />
                 {/* ID card upload — show when documentType is id_card */}
                 {form.documentType === "id_card" && (
-                  <label
+                  <FileDropTarget
+                    onFile={(f) => handleIdCardUpload(f)}
+                    onError={(m) => m && setError(m)}
+                    disabled={idCardStatus === "processing"}
+                    ariaLabel="แนบสำเนาบัตรประชาชน"
                     style={{
                       display: "flex", alignItems: "center", gap: "0.5rem",
                       padding: "0.625rem 0.875rem", marginBottom: "0.75rem",
@@ -527,16 +532,9 @@ export function ManualReceiptModal({ events, payees, onClose, onSuccess, attachT
                     ) : idCardStatus === "done" ? (
                       <>✅ อ่านบัตรประชาชนแล้ว — ข้อมูลถูกเติมด้านล่าง</>
                     ) : (
-                      <>🪪 แนบสำเนาบัตรประชาชน (อ่านข้อมูลอัตโนมัติ)</>
+                      <>🪪 แนบสำเนาบัตรประชาชน — ลากมาวางหรือคลิก (อ่านข้อมูลอัตโนมัติ)</>
                     )}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,application/pdf"
-                      onChange={(e) => { const f = e.target.files?.[0]; if (f) handleIdCardUpload(f); e.target.value = ""; }}
-                      style={{ display: "none" }}
-                      disabled={idCardStatus === "processing"}
-                    />
-                  </label>
+                  </FileDropTarget>
                 )}
                 <div style={{ marginBottom: "1rem" }}>
                   <FG label="ชื่อผู้ขาย *" full>

@@ -10,6 +10,7 @@
 //   - docDate: ISO YYYY-MM-DD (วันที่ออกเอกสาร — ใช้จัด folder)
 // ===========================================
 
+import { generatedPdfError } from "@/lib/security/upload-types";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { getOrgContext } from "@/lib/auth/middleware";
@@ -54,6 +55,9 @@ export async function POST(req: NextRequest) {
     if (file.type !== "application/pdf") {
       return NextResponse.json({ error: "ต้องเป็น PDF เท่านั้น" }, { status: 400 });
     }
+    // UPLOAD-01: เนื้อไฟล์ต้องเป็น PDF จริง และไม่มีสคริปต์ฝัง (ไฟล์นี้สร้างจากระบบ — ไม่ผ่าน = ถูกปลอม)
+    const pdfError = generatedPdfError(new Uint8Array(await file.arrayBuffer()));
+    if (pdfError) return NextResponse.json({ error: pdfError }, { status: 400 });
 
     console.log(`[save-pdf] paymentId=${paymentId} docType=${docType} size=${file.size}`);
 

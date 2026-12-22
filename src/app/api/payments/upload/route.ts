@@ -110,6 +110,14 @@ export async function POST(req: NextRequest) {
       } catch (e) {
         return NextResponse.json({ error: e instanceof Error ? e.message : "งวดปิดแล้ว" }, { status: 403 });
       }
+    } else if (fileType === "receipt") {
+      // R2-04: แนบใบเสร็จ (วันที่เดิม) ให้รายการที่จ่ายแล้วในงวดที่ปิด — recordReceipt ปฏิเสธอยู่ดี
+      //   ตรวจก่อนอัปโหลด ไม่ให้ไฟล์ขึ้น Drive แล้วค้างโดยไม่มีแถวอ้างถึง (รายการยังไม่จ่าย = ไม่มีวันลงรายงาน → ผ่าน)
+      try {
+        await assertPaymentPeriodOpen(org.orgId, [payment], "แนบใบเสร็จ");
+      } catch (e) {
+        return NextResponse.json({ error: e instanceof Error ? e.message : "งวดปิดแล้ว" }, { status: 403 });
+      }
     }
 
     const event = await sheets.getEventById(payment.EventID);
@@ -141,8 +149,9 @@ export async function POST(req: NextRequest) {
     const fileBuffer = Buffer.from(arrayBuffer);
 
     // Security: verify magic bytes + size + MIME
+    let checked: { mime: string; ext: string }; // UPLOAD-01: ชนิดตามเนื้อไฟล์จริง
     try {
-      validateUploadedFile({ type: file.type, size: file.size }, fileBuffer);
+      checked = validateUploadedFile({ type: file.type, size: file.size, name: file.name }, fileBuffer);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "ไฟล์ไม่ถูกต้อง";
       return NextResponse.json({ error: msg }, { status: 400 });
@@ -158,8 +167,8 @@ export async function POST(req: NextRequest) {
       payeeName: payee?.PayeeName || "NoPayee",
       invoiceNumber: invoiceNumber || undefined,
       fileType,
-      fileName: file.name,
-      mimeType: file.type,
+      fileName: `${file.name.replace(/\.[^.]*$/, "")}.${checked.ext}`,
+      mimeType: checked.mime,
       fileBuffer,
     });
 

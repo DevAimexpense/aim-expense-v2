@@ -11,6 +11,7 @@
 // FormData: file (PDF), kind (quotation|billing|tax-invoice|receipt), id, version (UpdatedAt ที่ render)
 // ===========================================
 
+import { generatedPdfError } from "@/lib/security/upload-types";
 import { isSavedFor } from "@/lib/pdf-version";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
@@ -76,6 +77,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "ต้องเป็นไฟล์ PDF" }, { status: 400 });
       }
       if (file.size > 20 * 1024 * 1024) return NextResponse.json({ error: "ไฟล์ใหญ่เกิน 20 MB" }, { status: 400 });
+      // UPLOAD-01: เนื้อไฟล์ต้องเป็น PDF จริง และไม่มีสคริปต์ฝัง
+      const pdfError = generatedPdfError(new Uint8Array(await file.arrayBuffer()));
+      if (pdfError) return NextResponse.json({ error: pdfError }, { status: 400 });
     }
 
     const cfg = KIND[kind];

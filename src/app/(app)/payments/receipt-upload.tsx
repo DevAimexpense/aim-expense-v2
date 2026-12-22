@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
+import { checkUploadFile, UPLOAD_ACCEPT } from "@/lib/security/upload-types";
+import { useWindowFileDropGuard } from "@/components/shared/file-drop-zone";
 
 interface ExtractedReceipt {
   vendorName: string | null;
@@ -92,16 +94,9 @@ export function ReceiptReviewModal({
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  const validateFile = (f: File): string | null => {
-    const allowed = ["image/jpeg", "image/png", "application/pdf"];
-    if (!allowed.includes(f.type)) return "รองรับเฉพาะ jpg, png, pdf";
-    if (f.size > 10 * 1024 * 1024) return "ไฟล์ใหญ่เกิน 10 MB";
-    return null;
-  };
-
   const handleFileSelect = async (f: File) => {
     setError(null);
-    const err = validateFile(f);
+    const err = await checkUploadFile(f); // UPLOAD-01: PDF/JPG/PNG ตามเนื้อไฟล์จริง
     if (err) {
       setError(err);
       return;
@@ -138,6 +133,7 @@ export function ReceiptReviewModal({
     }
   };
 
+  useWindowFileDropGuard(); // UPLOAD-01: ปล่อยไฟล์พลาดนอกช่อง → ไม่เปิดไฟล์ทับฟอร์ม
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
@@ -237,7 +233,7 @@ export function ReceiptReviewModal({
                     แนบใบเสร็จ — ระบบอ่านให้อัตโนมัติ
                   </p>
                   <p style={{ fontSize: "0.8125rem", color: "#64748b", marginTop: "0.25rem" }}>
-                    ลากวางหรือคลิก • jpg, png, pdf (สูงสุด 10 MB)
+                    ลากวางหรือคลิก • PDF, JPG หรือ PNG เท่านั้น (ไม่เกิน 10 MB)
                   </p>
                 </div>
               ) : (
@@ -264,7 +260,7 @@ export function ReceiptReviewModal({
               <input
                 ref={inputRef}
                 type="file"
-                accept="image/jpeg,image/png,application/pdf"
+                accept={UPLOAD_ACCEPT}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) handleFileSelect(f);

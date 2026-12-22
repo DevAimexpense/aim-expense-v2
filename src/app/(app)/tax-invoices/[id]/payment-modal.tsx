@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { saveTiPayment, TiPaymentFields, useTiPayment, type TiPaymentInitial } from "../payment-fields";
 
@@ -34,24 +34,29 @@ export function RecordTaxInvoicePaymentModal({
   const recordMut = trpc.taxInvoice.recordPayment.useMutation();
   const p = useTiPayment({ subtotal, grandTotal, initial, docWhtPercent });
   const [error, setError] = useState<string | null>(null);
+  const submitLock = useRef(false); // กดซ้ำระหว่างตรวจงวด/อัปโหลด (ก่อน re-render) ต้องไม่อัปโหลดสลิปซ้ำ
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLock.current) return;
     setError(null);
     const v = p.validate();
     if (v) {
       setError(v);
       return;
     }
+    submitLock.current = true;
     try {
       await saveTiPayment(p, taxInvoiceId, (input) => recordMut.mutateAsync(input));
       onSuccess();
     } catch (e) {
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+    } finally {
+      submitLock.current = false;
     }
   };
 
-  const isLoading = recordMut.isPending || p.uploading !== "";
+  const isLoading = recordMut.isPending || p.uploading !== "" || p.checking;
 
   return (
     <div

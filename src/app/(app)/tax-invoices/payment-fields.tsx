@@ -8,12 +8,17 @@
 // ===========================================
 
 import { roundMoney } from "@/lib/money";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
 import DateInput from "@/components/shared/date-input";
 import { WHT_RATES } from "@/components/documents/doc-form-layout";
+import { usePeriodCheck } from "@/lib/hooks/use-period-check";
+import { FileDropZone } from "@/components/shared/file-drop-zone";
 
 const round2 = roundMoney; // RPT-09
+
+/** ข้อความงวดปิด — ตรงกับ taxInvoice.recordPayment (assertPaymentDateOk) */
+const PERIOD_WHAT = "บันทึกการรับชำระ";
 
 const formatTHB = (n: number) =>
   n.toLocaleString("th-TH", {
@@ -62,6 +67,12 @@ export function useTiPayment({
 }) {
   const [paidDateRaw, setPaidDate] = useState<string | null>(initial?.paidDate || null);
   const paidDate = paidDateRaw ?? (defaultDate || todayBangkok());
+  // R2-03: วันรับเงิน (ใหม่ + ที่บันทึกไว้เดิม — server ตรวจทั้งคู่) ต้องไม่อยู่ในงวดที่ปิดแล้ว
+  const period = usePeriodCheck();
+  const periodDates = [initial?.paidDate, paidDate];
+  // เตือนบนหน้าจอเท่านั้น (ค่าที่จำไว้อาจเก่า — เช่นเพิ่งเปิดงวดคืน) · ตัดสินจริงที่ checkPeriod (ตรวจสด) + server
+  const periodWarning = period.warn(periodDates, PERIOD_WHAT);
+  const [checking, setChecking] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "transfer" | "cheque">(
     initial?.paymentMethod ? initial.paymentMethod : "transfer",
   );
@@ -159,6 +170,18 @@ export function useTiPayment({
     uploading,
     setUploading,
     validate,
+    periodWarning,
+    /** ตรวจงวดปิดแบบสดก่อนอัปโหลดไฟล์ (R2-03) */
+    checkPeriod: async () => {
+      setChecking(true);
+      try {
+        return await period.check(periodDates, PERIOD_WHAT);
+      } finally {
+        setChecking(false);
+      }
+    },
+    /** กำลังตรวจงวดก่อนอัปโหลด — นับเป็น "กำลังบันทึก" (ปุ่มกดซ้ำไม่ได้) */
+    checking,
     /** ค่าที่ผู้ใช้กรอก (สำหรับเตือนก่อนออกจากหน้า) */
     snapshot: {
       paidDate: paidDateRaw,
@@ -230,6 +253,9 @@ export async function saveTiPayment(
   taxInvoiceId: string,
   record: (input: RecordTiPaymentInput) => Promise<unknown>,
 ): Promise<void> {
+  // R2-03: ตรวจงวดปิดก่อนอัปโหลด — ไม่ให้สลิปเข้าเอกสารแล้วค่อยถูกปฏิเสธ
+  const closed = await p.checkPeriod();
+  if (closed) throw new Error(closed);
   // Upload pending files first (before recordPayment writes URLs)
   let finalEvidenceUrl = p.evidenceUrl;
   let finalWhtUrl = p.whtCertUrl;
@@ -269,8 +295,6 @@ export function TiPaymentFields({
   grandTotal: number;
   idPrefix?: string;
 }) {
-  const evidenceInputRef = useRef<HTMLInputElement>(null);
-  const whtInputRef = useRef<HTMLInputElement>(null);
   const id = (s: string) => `${idPrefix}-${s}`;
 
   return (
@@ -282,6 +306,11 @@ export function TiPaymentFields({
             วันที่รับชำระ
           </label>
           <DateInput id={id("date")} value={p.paidDate} onChange={(v) => p.setPaidDate(v)} max={todayBangkok()} className="app-input" />
+          {p.periodWarning && (
+            <p className="app-hint" role="alert" style={{ color: "#b91c1c" }}>
+              {p.periodWarning}
+            </p>
+          )}
         </div>
         {/* 5. Payment method */}
         <div className="app-form-group">
@@ -523,7 +552,6 @@ export function TiPaymentFields({
         <FileSlot
           file={p.evidenceFile}
           onChange={p.setEvidenceFile}
-          inputRef={evidenceInputRef}
           existingUrl={p.evidenceUrl}
           onClearExisting={() => p.setEvidenceUrl("")}
           label="ไฟล์หลักฐานการโอน / รับเงิน"
@@ -537,7 +565,6 @@ export function TiPaymentFields({
           <FileSlot
             file={p.whtFile}
             onChange={p.setWhtFile}
-            inputRef={whtInputRef}
             existingUrl={p.whtCertUrl}
             onClearExisting={() => p.setWhtCertUrl("")}
             label="ไฟล์ใบหัก ณ ที่จ่าย"
@@ -551,14 +578,12 @@ export function TiPaymentFields({
 function FileSlot({
   file,
   onChange,
-  inputRef,
   existingUrl,
   onClearExisting,
   label,
 }: {
   file: File | null;
   onChange: (f: File | null) => void;
-  inputRef: React.RefObject<HTMLInputElement | null>;
   existingUrl: string;
   onClearExisting: () => void;
   label: string;
@@ -587,21 +612,5 @@ function FileSlot({
       </div>
     );
   }
-  return (
-    <div>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*,application/pdf"
-        onChange={(e) => onChange(e.target.files?.[0] || null)}
-        className="app-input"
-        aria-label={label}
-      />
-      {file && (
-        <p style={{ fontSize: "0.75rem", color: "#475569", marginTop: "0.25rem" }}>
-          📎 {file.name} ({Math.round(file.size / 1024)} KB)
-        </p>
-      )}
-    </div>
-  );
+  return <FileDropZone file={file} onChange={onChange} compact ariaLabel={label} />;
 }

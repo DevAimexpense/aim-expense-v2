@@ -365,7 +365,7 @@ export function NewTaxInvoiceClient({
     }
   };
 
-  const isLoading = createMut.isPending || updateMut.isPending || recordPayMut.isPending || pay.uploading !== "";
+  const isLoading = createMut.isPending || updateMut.isPending || recordPayMut.isPending || pay.uploading !== "" || pay.checking;
 
   if (fromSource && !prefilledRef.current) {
     const label = fromBilling ? "ใบวางบิล" : "ใบเสนอราคา";

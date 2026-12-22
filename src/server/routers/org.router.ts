@@ -28,9 +28,20 @@ import { getAllDocPrefixes, isValidDocPrefix } from "../lib/doc-number";
 import { checkBusinessQuota } from "../lib/business-quota";
 import { PLAN_LABELS } from "@/lib/plans";
 import { TRPCError } from "@trpc/server";
+import { isBrandingImageValue } from "@/lib/security/upload-types";
+
 import type { Prisma } from "@prisma/client";
 import { readVatRegistered, readReceiptMode, hasSpecialFeature } from "@/lib/org-settings";
 import { safeAuditLog } from "@/server/lib/audit";
+
+/**
+ * UP-05: โลโก้/ลายเซ็น = รูป PNG/JPG แบบ data URL เท่านั้น (หน้าจอแปลงผ่าน canvas เป็น PNG เสมอ) · "" = ล้าง
+ * กันคนเรียก API ตรงใส่ข้อความ/ชนิดอื่น (เช่น SVG) ลงเอกสาร
+ */
+const brandingImage = z
+  .string()
+  .max(900_000)
+  .refine(isBrandingImageValue, "รูปต้องเป็น PNG หรือ JPG เท่านั้น");
 
 /**
  * Helper: Get valid access token for a user (refresh if expired)
@@ -411,8 +422,8 @@ export const orgRouter = router({
         address: z.string().optional(),
         phone: z.string().optional(),
         // Branding — data-URL images (empty string clears the field).
-        logoUrl: z.string().max(900_000).nullable().optional(),
-        signatureUrl: z.string().max(900_000).nullable().optional(),
+        logoUrl: brandingImage.nullable().optional(),
+        signatureUrl: brandingImage.nullable().optional(),
         signatoryName: z.string().max(120).nullable().optional(),
         // ธุรกิจจดทะเบียน VAT หรือไม่ (เก็บใน settings JSON — ไม่ต้อง migrate)
         vatRegistered: z.boolean().optional(),

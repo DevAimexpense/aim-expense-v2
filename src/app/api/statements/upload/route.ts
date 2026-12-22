@@ -44,8 +44,9 @@ export async function POST(req: NextRequest) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
+    let checked: { mime: string; ext: string }; // UPLOAD-01: ชนิดตามเนื้อไฟล์จริง
     try {
-      validateUploadedFile({ type: file.type, size: file.size }, buffer);
+      checked = validateUploadedFile({ type: file.type, size: file.size, name: file.name }, buffer);
     } catch (err) {
       return NextResponse.json({ error: err instanceof Error ? err.message : "ไฟล์ไม่ถูกต้อง" }, { status: 400 });
     }
@@ -70,14 +71,14 @@ export async function POST(req: NextRequest) {
     const existing = (await sheets.getAll(SHEET_TABS.BANK_STATEMENTS)).filter(
       (r) => r.Month === month && (r.CompanyBankID || "") === companyBankId && (companyBankId || r.BankLabel === bankLabel),
     );
-    const ext = (file.name.split(".").pop() || "pdf").toLowerCase().replace(/[^a-z0-9]/g, "") || "pdf";
+    const ext = checked.ext;
     const suffix = existing.length > 0 ? `_${existing.length + 1}` : "";
     const fileName = `${month}_Statement_${sanitize(bankShort)}${suffix}.${ext}`;
 
     const { drive, reportsFolderId } = await getDriveService(org.orgId);
     const [yyyy, mm] = month.split("-").map((v) => parseInt(v, 10));
     const monthFolderId = await drive.getOrCreateYearMonthFolder(reportsFolderId, yyyy, mm);
-    const uploaded = await drive.uploadFile(monthFolderId, fileName, file.type, buffer);
+    const uploaded = await drive.uploadFile(monthFolderId, fileName, checked.mime, buffer);
 
     const user = await prisma.user.findUnique({
       where: { id: session.userId },

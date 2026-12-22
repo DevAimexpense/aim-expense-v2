@@ -50,6 +50,7 @@ import {
 } from "@/lib/line/parse-text-expense";
 import { checkQuotaOnly, incrementAndCheckQuota } from "@/server/lib/usage";
 import { MAX_FILE_SIZES } from "@/lib/security/file-validation";
+import { checkUpload, UPLOAD_TYPES_LABEL } from "@/lib/security/upload-types";
 import { todayBangkok } from "@/lib/utils/date";
 import {
   GoogleSheetsService,
@@ -120,7 +121,8 @@ export interface LineWebhookEvent {
   };
 }
 
-const SUPPORTED_FILE_EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "webp"];
+// UPLOAD-01: PDF / JPG / PNG เท่านั้น (เหมือนแนบทางเว็บ) — เนื้อไฟล์ตรวจซ้ำหลังดาวน์โหลด
+const SUPPORTED_FILE_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"];
 // ขนาดไฟล์สูงสุดที่รับจาก LINE — ใช้ค่าเดียวกับ upload ทางเว็บ (10 MB)
 const MAX_LINE_FILE_SIZE = Math.max(...Object.values(MAX_FILE_SIZES));
 
@@ -633,7 +635,7 @@ async function pushProjectPicker(
 async function processMediaAsync(
   lineUserId: string,
   messageId: string,
-  mimeType: string,
+  declaredMimeType: string,
   ctx: {
     user: {
       id: string;
@@ -659,6 +661,13 @@ async function processMediaAsync(
 
   // Download + OCR
   const buffer = await getMessageContent(messageId);
+  // UPLOAD-01: ตัดสินจากเนื้อไฟล์จริง (นามสกุลปลอมได้) — ไม่ใช่ PDF/JPG/PNG จริง หรือ PDF ฝังสคริปต์ → ไม่รับ ไม่เสียเครดิต
+  const checked = checkUpload({ size: buffer.length, type: declaredMimeType }, buffer);
+  if (!checked.ok) {
+    await pushMessage(lineUserId, [text(`ไม่รับไฟล์นี้ค่ะ — ${checked.error}\nส่งได้เฉพาะ ${UPLOAD_TYPES_LABEL}`)]);
+    return;
+  }
+  const mimeType: string = checked.mime;
   const ocr = await parseReceipt(buffer, mimeType, "receipt");
 
   // ตัดเครดิตหลัง OCR สำเร็จเท่านั้น (OCR ล้มเหลวไม่เสียเครดิต)

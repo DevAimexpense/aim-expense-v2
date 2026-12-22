@@ -8,6 +8,7 @@ import { CompanyBanksSection } from "./company-banks-section";
 import { BranchesSection } from "./branches-section";
 import { DocPrefixSection } from "./doc-prefix-section";
 import { PeriodCloseSection } from "./period-close-section";
+import { checkUploadFile, IMAGE_UPLOAD_ACCEPT } from "@/lib/security/upload-types";
 
 interface Props {
   org: {
@@ -758,8 +759,10 @@ function ImageUploadField({
     e.target.value = "";
     if (!file) return;
     setErr(null);
-    if (!file.type.startsWith("image/")) {
-      setErr("กรุณาเลือกไฟล์รูปภาพ");
+    // UPLOAD-01: รูป JPG/PNG เท่านั้น (ตรวจจากเนื้อไฟล์จริง)
+    const bad = await checkUploadFile(file, { imagesOnly: true });
+    if (bad) {
+      setErr(bad);
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -819,7 +822,7 @@ function ImageUploadField({
             {busy ? "กำลังประมวลผล…" : value ? "เปลี่ยนรูป" : "อัปโหลดรูป"}
             <input
               type="file"
-              accept="image/*"
+              accept={IMAGE_UPLOAD_ACCEPT}
               onChange={handleFile}
               disabled={busy}
               style={{ display: "none" }}

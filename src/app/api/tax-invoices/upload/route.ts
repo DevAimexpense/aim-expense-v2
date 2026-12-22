@@ -87,8 +87,9 @@ export async function POST(req: NextRequest) {
 
     const arrayBuffer = await file.arrayBuffer();
     const fileBuffer = Buffer.from(arrayBuffer);
+    let checked: { mime: string; ext: string }; // UPLOAD-01: ชนิดตามเนื้อไฟล์จริง
     try {
-      validateUploadedFile({ type: file.type, size: file.size }, fileBuffer);
+      checked = validateUploadedFile({ type: file.type, size: file.size, name: file.name }, fileBuffer);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "ไฟล์ไม่ถูกต้อง";
       return NextResponse.json({ error: msg }, { status: 400 });
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest) {
       month,
     );
 
-    const ext = (file.name.split(".").pop() || "pdf").toLowerCase();
+    const ext = checked.ext;
     const docTag = ti.DocNumber || taxInvoiceId;
     const sanitize = (s: string) =>
       s
@@ -131,7 +132,7 @@ export async function POST(req: NextRequest) {
     const result = await drive.uploadFile(
       monthFolderId,
       fileName,
-      file.type,
+      checked.mime,
       fileBuffer,
     );
 

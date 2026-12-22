@@ -101,6 +101,21 @@ export function thaiPeriodLabel(ym: string): string {
   return m >= 1 && m <= 12 ? `${THAI_MONTHS[m - 1]} ${y + 543}` : ym;
 }
 
+/**
+ * ข้อความเมื่อวันที่ตกงวดที่ปิดแล้ว (ข้อความเดียวกันทั้ง server `assertPeriodOpen` และหน้าจอที่ตรวจล่วงหน้า)
+ * คืน null = ทุกวันที่อยู่ในงวดที่เปิด
+ */
+export function closedPeriodMessage(
+  dates: string | undefined | null | (string | undefined | null)[],
+  closedThrough: string,
+  what: string,
+): string | null {
+  const list = (Array.isArray(dates) ? dates : [dates]).filter((d): d is string => !!d);
+  const hit = list.find((d) => isDateInClosedPeriod(d, closedThrough));
+  if (!hit) return null;
+  return `งวด ${thaiPeriodLabel(hit.slice(0, 7))} ปิดแล้ว — ${what}ไม่ได้ (รายงานที่ยื่นแล้วจะเปลี่ยน) · ให้ผู้มีสิทธิ์เปิดงวดที่ ตั้งค่าองค์กร → ปิดงวดบัญชี ก่อน`;
+}
+
 type PaymentRow = Record<string, string | undefined>;
 const SETTLED = new Set(["paid", "cleared"]);
 

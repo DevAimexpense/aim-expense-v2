@@ -47,16 +47,17 @@ export async function POST(req: NextRequest) {
     const buffer = Buffer.from(arrayBuffer);
 
     // Security: verify magic bytes + size + MIME
+    let checked: { mime: string; ext: string }; // UPLOAD-01: ชนิดตามเนื้อไฟล์จริง
     try {
-      validateUploadedFile({ type: file.type, size: file.size }, buffer);
+      checked = validateUploadedFile({ type: file.type, size: file.size, name: file.name }, buffer);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "ไฟล์ไม่ถูกต้อง";
       return NextResponse.json({ error: msg }, { status: 400 });
     }
 
-    console.log(`[ocr] Starting OCR: ${file.name.replace(/[\r\n]/g, "")} (${file.type}, ${file.size} bytes)`);
+    console.log(`[ocr] Starting OCR: ${file.name.replace(/[\r\n]/g, "")} (${checked.mime}, ${file.size} bytes)`);
 
-    const result = await parseReceipt(buffer, file.type, docType);
+    const result = await parseReceipt(buffer, checked.mime, docType);
 
     console.log(`[ocr] OCR success: confidence=${result.confidence}, vendor=${result.vendorName}`);
 

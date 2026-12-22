@@ -28,6 +28,7 @@ import {
   type StatusTone,
 } from "@/components/documents/doc-list-kit";
 import { RecordBillingPaymentModal } from "./[id]/billing-payment-modal";
+import { FileDropZone } from "@/components/shared/file-drop-zone";
 
 
 type BillingRow = {
@@ -888,13 +889,8 @@ function QuickIncomeModal({
 
             <div className="app-form-group">
               <label className="app-label">ใบหัก ณ ที่จ่าย (50ทวิ)</label>
-              <p className="app-hint">แนบไฟล์ภาพหรือ PDF ที่ผู้จ่ายออกให้ (ไม่บังคับ)</p>
-              <input
-                type="file"
-                accept="image/*,application/pdf"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-                className="app-input"
-              />
+              <p className="app-hint">แนบไฟล์ที่ผู้จ่ายออกให้ (ไม่บังคับ)</p>
+              <FileDropZone file={file} onChange={setFile} compact ariaLabel="ใบหัก ณ ที่จ่าย (50ทวิ)" disabled={busy} />
             </div>
           </div>
 

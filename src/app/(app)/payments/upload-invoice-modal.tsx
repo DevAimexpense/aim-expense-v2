@@ -16,6 +16,9 @@ import {
 import { pdfFirstPageToImage, isPdfFile } from "@/lib/utils/pdf-to-image";
 import { formatDate, todayBangkok } from "@/lib/utils/date";
 import DateInput from "@/components/shared/date-input";
+import { checkUploadFile, UPLOAD_ACCEPT } from "@/lib/security/upload-types";
+import { useWindowFileDropGuard } from "@/components/shared/file-drop-zone";
+import { FileDropTarget } from "@/components/shared/file-drop-zone";
 
 interface Event {
   eventId: string;
@@ -178,16 +181,9 @@ export function UploadInvoiceModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyBanks.length, form.expenseType]);
 
-  const validateFile = (f: File): string | null => {
-    const allowed = ["image/jpeg", "image/png", "application/pdf"];
-    if (!allowed.includes(f.type)) return "รองรับเฉพาะ jpg, png, pdf";
-    if (f.size > 10 * 1024 * 1024) return "ไฟล์ใหญ่เกิน 10 MB";
-    return null;
-  };
-
   const handleFileSelect = async (f: File) => {
     setError(null);
-    const err = validateFile(f);
+    const err = await checkUploadFile(f); // UPLOAD-01: PDF/JPG/PNG ตามเนื้อไฟล์จริง
     if (err) {
       setError(err);
       return;
@@ -274,7 +270,7 @@ export function UploadInvoiceModal({
   // ===== ID Card OCR for individual payees =====
   const handleIdCardUpload = async (f: File) => {
     setError(null);
-    const err = validateFile(f);
+    const err = await checkUploadFile(f); // UPLOAD-01: PDF/JPG/PNG ตามเนื้อไฟล์จริง
     if (err) { setError(err); return; }
     setIdCardStatus("processing");
     try {
@@ -320,6 +316,7 @@ export function UploadInvoiceModal({
     }
   };
 
+  useWindowFileDropGuard(); // UPLOAD-01: ปล่อยไฟล์พลาดนอกช่อง → ไม่เปิดไฟล์ทับฟอร์ม
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
@@ -733,12 +730,12 @@ export function UploadInvoiceModal({
                   แนบไฟล์ Invoice — ระบบอ่านให้อัตโนมัติ
                 </p>
                 <p style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "0.25rem" }}>
-                  ลากวางหรือคลิก • jpg, png, pdf (สูงสุด 10 MB)
+                  ลากวางหรือคลิก • PDF, JPG หรือ PNG เท่านั้น (ไม่เกิน 10 MB)
                 </p>
                 <input
                   id="invoice-file-input"
                   type="file"
-                  accept="image/jpeg,image/png,application/pdf"
+                  accept={UPLOAD_ACCEPT}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) handleFileSelect(f);
@@ -819,7 +816,11 @@ export function UploadInvoiceModal({
               <label className="app-label app-label-required">👤 ผู้รับเงิน</label>
 
               {/* ID Card upload — always visible for quick payee creation from ID card */}
-              <label
+              <FileDropTarget
+                onFile={(f) => handleIdCardUpload(f)}
+                onError={(m) => m && setError(m)}
+                disabled={idCardStatus === "processing"}
+                ariaLabel="แนบสำเนาบัตรประชาชน"
                 style={{
                   display: "flex", alignItems: "center", gap: "0.5rem",
                   padding: "0.5rem 0.75rem", marginBottom: "0.625rem",
@@ -835,16 +836,9 @@ export function UploadInvoiceModal({
                 ) : idCardStatus === "done" ? (
                   <>✅ อ่านบัตรประชาชนแล้ว — ข้อมูลถูกเติมอัตโนมัติ</>
                 ) : (
-                  <>🪪 แนบสำเนาบัตรประชาชน (อ่านข้อมูลอัตโนมัติ)</>
+                  <>🪪 แนบสำเนาบัตรประชาชน — ลากมาวางหรือคลิก (อ่านข้อมูลอัตโนมัติ)</>
                 )}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,application/pdf"
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) handleIdCardUpload(f); e.target.value = ""; }}
-                  style={{ display: "none" }}
-                  disabled={idCardStatus === "processing"}
-                />
-              </label>
+              </FileDropTarget>
 
               {form.createNewPayee ? (
                 <div

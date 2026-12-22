@@ -12,10 +12,12 @@
 // ===========================================
 
 import { roundMoney } from "@/lib/money";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
+import { usePeriodCheck } from "@/lib/hooks/use-period-check";
+import { FileDropZone } from "@/components/shared/file-drop-zone";
 
 const round2 = roundMoney; // RPT-09
 const formatTHB = (n: number) =>
@@ -86,6 +88,12 @@ export function RecordBillingPaymentModal({
   const [whtFile, setWhtFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState<"" | "evidence" | "whtCert">("");
   const [error, setError] = useState<string | null>(null);
+  // R2-03: งวดปิด — เตือนตั้งแต่เลือกวันที่ และตรวจสดก่อนอัปโหลดสลิป (ข้อความเดียวกับ billing.recordPayment)
+  const period = usePeriodCheck();
+  const PERIOD_WHAT = "บันทึกการรับชำระ";
+  const periodWarning = period.warn(paidDate, PERIOD_WHAT);
+  const [checking, setChecking] = useState(false);
+  const submitLock = useRef(false); // กดซ้ำระหว่างตรวจ/อัปโหลด (ก่อน re-render) ต้องไม่อัปโหลดสลิปซ้ำ
 
   /** อัปโหลดไฟล์ไป Drive ของธุรกิจ (route เดิม /api/billings/upload) — คืน false ถ้าไม่สำเร็จ */
   const uploadOne = async (file: File, fileType: "evidence" | "whtCert"): Promise<boolean> => {
@@ -128,6 +136,21 @@ export function RecordBillingPaymentModal({
     if (cashNum < 0 || whtNum < 0 || adjNum < 0) return setError("จำนวนเงินต้องไม่ติดลบ");
     if (settled <= 0) return setError("กรุณากรอกจำนวนเงินที่ได้รับ");
     if (diff > 0) return setError(`ยอดเกินยอดที่ต้องชำระ ${formatTHB(diff)} บาท — ตรวจจำนวนเงินอีกครั้ง`);
+    // งวดปิด: ไม่ตัดสินจากค่าที่จำไว้ (อาจเพิ่งเปิดงวดคืน) — ตรวจสดใน submitLocked
+    if (submitLock.current) return;
+    submitLock.current = true;
+    try {
+      await submitLocked();
+    } finally {
+      submitLock.current = false;
+    }
+  };
+
+  const submitLocked = async () => {
+    // R2-03: ตรวจงวดปิดแบบสดก่อนอัปโหลด — ไม่ให้สลิปเข้าเอกสารแล้วค่อยถูกปฏิเสธ
+    setChecking(true);
+    const closed = await period.check(paidDate, PERIOD_WHAT).finally(() => setChecking(false));
+    if (closed) return setError(closed);
     // แนบไฟล์ก่อน — อัปโหลดไม่ผ่านจะยังไม่บันทึกรับเงิน (ผู้ใช้แก้แล้วกดใหม่ได้)
     if (evidenceFile) {
       if (!(await uploadOne(evidenceFile, "evidence"))) return;
@@ -158,7 +181,7 @@ export function RecordBillingPaymentModal({
     }
   };
 
-  const isLoading = recordMut.isPending || uploading !== "";
+  const isLoading = recordMut.isPending || uploading !== "" || checking;
   const row: React.CSSProperties = {
     display: "grid",
     gridTemplateColumns: "minmax(120px, 34%) 1fr",
@@ -216,7 +239,14 @@ export function RecordBillingPaymentModal({
                   วันที่เงินเข้าจริง — ใบเสร็จจะลงวันที่นี้
                 </span>
               </span>
-              <DateInput value={paidDate} onChange={(v) => setPaidDate(v)} max={today} className="app-input" />
+              <div>
+                <DateInput value={paidDate} onChange={(v) => setPaidDate(v)} max={today} className="app-input" />
+                {periodWarning && (
+                  <p className="app-hint" role="alert" style={{ color: "#b91c1c", marginTop: "0.25rem" }}>
+                    {periodWarning}
+                  </p>
+                )}
+              </div>
             </div>
 
             <div style={row}>
@@ -460,7 +490,7 @@ export function RecordBillingPaymentModal({
   );
 }
 
-/** เลือกไฟล์รูป/PDF 1 ไฟล์ (ตรวจชนิด/ขนาดจริงที่ฝั่งเซิร์ฟเวอร์ใน /api/billings/upload) */
+/** แนบไฟล์ 1 ไฟล์ — ลากวาง/คลิก · PDF/JPG/PNG เท่านั้น (UPLOAD-01 · server ตรวจซ้ำใน /api/billings/upload) */
 function FilePick({
   file,
   onChange,
@@ -472,18 +502,8 @@ function FilePick({
 }) {
   return (
     <div>
-      <input
-        type="file"
-        accept="image/*,application/pdf"
-        onChange={(e) => onChange(e.target.files?.[0] || null)}
-        className="app-input"
-        aria-label={label}
-      />
-      {file && (
-        <p style={{ fontSize: "0.75rem", color: "#475569", margin: "0.25rem 0 0" }}>
-          📎 {file.name} ({Math.max(1, Math.round(file.size / 1024)).toLocaleString()} KB) — อัปโหลดตอนกดบันทึก
-        </p>
-      )}
+      <FileDropZone file={file} onChange={onChange} compact ariaLabel={label} />
+      {file && <p className="app-hint" style={{ margin: "0.25rem 0 0" }}>อัปโหลดตอนกดบันทึก</p>}
     </div>
   );
 }

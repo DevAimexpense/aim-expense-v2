@@ -13,6 +13,7 @@ import DateInput from "@/components/shared/date-input";
 import { formatDate, todayBangkok } from "@/lib/utils/date";
 import { formatNumber } from "@/lib/calculations";
 import { roundMoney } from "@/lib/money";
+import { FileDropZone } from "@/components/shared/file-drop-zone";
 
 type Props = {
   paymentId: string;
@@ -261,7 +262,7 @@ export function PurchaseNotesSection({ paymentId, description, ttlAmount, vatAmo
           </div>
           <div>
             <label className="app-label">ไฟล์ใบลด/เพิ่มหนี้ (ถ้ามี)</label>
-            <input type="file" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+            <FileDropZone file={file} onChange={setFile} compact ariaLabel="ไฟล์ใบลด/เพิ่มหนี้" disabled={saving} />
           </div>
           {error && <div className="app-error-msg">{error}</div>}
           <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>

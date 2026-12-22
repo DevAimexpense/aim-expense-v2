@@ -317,13 +317,6 @@ export function PaymentModal({
     return null;
   };
 
-  const validateFile = (file: File): string | null => {
-    const allowed = ["image/jpeg", "image/png", "application/pdf"];
-    if (!allowed.includes(file.type)) return "รองรับเฉพาะ jpg, png, pdf";
-    if (file.size > 10 * 1024 * 1024) return "ไฟล์ใหญ่เกิน 10 MB";
-    return null;
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
