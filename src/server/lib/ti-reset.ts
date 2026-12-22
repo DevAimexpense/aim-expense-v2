@@ -36,10 +36,19 @@ export function resetDraftDateBlockReason(docNumber: string, newDocDate: string)
  * - รับเงินแล้ว → แก้ยอดไม่ได้ (ยอดรับ/หัก ณ ที่จ่ายผูกกับยอดเดิม) ใช้ใบลด/เพิ่มหนี้
  * - มีใบลด/เพิ่มหนี้อ้างอยู่ → แก้แล้วฐานของใบลด/เพิ่มหนี้ผิด
  * - ใบกำกับคู่ของใบเสร็จออกตรง → ระบบสร้าง/ลบตามใบเสร็จ ต้องแก้ที่ใบเสร็จ
+ * - TR-02: ใบวางบิลต้นทางออกใบเสร็จ/รับเงินแล้ว → ใช้ใบลด/เพิ่มหนี้
  */
 export function tiResetBlockReason(
   ti: Row,
-  ctx: { activeNotes: string[]; pairedReceiptNo?: string | null },
+  ctx: {
+    activeNotes: string[];
+    pairedReceiptNo?: string | null;
+    /** TR-02: ใบวางบิลต้นทาง (ไม่ใช่ใบเสร็จออกตรง) ที่ออกใบเสร็จแล้ว */
+    sourceReceiptNo?: string | null;
+    /** TR-02: ยอดที่บันทึกรับเงินไว้ที่ใบวางบิลต้นทาง */
+    sourcePaidAmount?: number;
+    sourceDocNumber?: string | null;
+  },
 ): string | null {
   const status = ti.Status || "draft";
   if (status === "void") return "ใบกำกับภาษีนี้ถูกยกเลิกแล้ว — รีเซ็ตไม่ได้";
@@ -53,5 +62,61 @@ export function tiResetBlockReason(
   if (ctx.pairedReceiptNo) {
     return `ใบ ${ti.DocNumber} เป็นใบกำกับคู่ของใบเสร็จ ${ctx.pairedReceiptNo} — แก้ที่เมนูใบเสร็จรับเงิน`;
   }
+  // TR-02: รับเงิน/ออกใบเสร็จที่ใบวางบิลแล้ว → แก้ยอดใบกำกับแล้วจะไม่ตรงกับใบเสร็จที่ลูกค้าถืออยู่
+  const src = ctx.sourceDocNumber ? `ใบวางบิล ${ctx.sourceDocNumber}` : "ใบวางบิลต้นทาง";
+  if (ctx.sourceReceiptNo) {
+    return `${src} ออกใบเสร็จ ${ctx.sourceReceiptNo} แล้ว — แก้ยอดใบ ${ti.DocNumber} ไม่ได้ ให้ยกเลิกใบเสร็จก่อน หรือออกใบลดหนี้/เพิ่มหนี้แทน`;
+  }
+  if ((ctx.sourcePaidAmount || 0) > 0) {
+    return `${src} บันทึกรับเงินแล้ว — แก้ยอดใบ ${ti.DocNumber} ไม่ได้ ให้ออกใบลดหนี้/เพิ่มหนี้แทน`;
+  }
   return null;
+}
+
+/** TR-01: เดือนภาษีของร่างที่มีเลข = เดือนของวันที่เอกสาร (ย้ายข้ามเดือนไม่ได้อยู่แล้ว) · ไม่มีวันที่ → เดือนของเลข */
+export function resetDraftMonth(row: Row): string {
+  return (row.DocDate || "").slice(0, 7) || docNumberPeriod(row.DocNumber || "");
+}
+
+/**
+ * TR-01: ใบกำกับที่รีเซ็ตค้างอยู่ (ร่างที่มีเลข) ในเดือนนี้หรือก่อนหน้า — ปิดงวดถึงเดือนนี้ไม่ได้
+ * (ระหว่างเป็นร่าง ใบไม่ถูกนับในภาษีขาย ถ้าปิดงวดไปก่อน ภ.พ.30 จะขาด และออกใบอีกครั้งไม่ได้)
+ */
+export function resetDraftsThrough<T extends Row>(rows: T[], month: string): T[] {
+  return rows.filter((r) => {
+    if (!isResetDraft(r)) return false;
+    const m = resetDraftMonth(r);
+    return !!m && m <= month;
+  });
+}
+
+/**
+ * UX-02: สร้าง ctx ของ tiResetBlockReason จากข้อมูลแท็บ — ใช้ร่วมกันทั้งปุ่มรีเซ็ต (list/detail) และ server
+ * จะได้บอกเหตุผลที่รีเซ็ตไม่ได้ตั้งแต่ในเมนู ไม่ต้องรอพิมพ์เหตุผลแล้วค่อยโดนปฏิเสธ
+ * notes = แท็บ CreditNotes · billings = แถวใบวางบิล (ทั้งแท็บ หรือเฉพาะใบต้นทางก็ได้)
+ */
+export function tiResetContext(ti: Row, notes: Row[], billings: Row[]): Parameters<typeof tiResetBlockReason>[1] {
+  const activeNotes =
+    ti.Status === "issued"
+      ? notes.filter((n) => n.SourceID === ti.TaxInvoiceID && n.Status === "issued").map((n) => n.DocNumber || "")
+      : [];
+  const sourceId = (ti.SourceBillingID || "").trim();
+  const source = sourceId ? billings.find((b) => b.BillingID === sourceId) : undefined;
+  if (!source) return { activeNotes };
+  if (source.DocKind === "receipt") {
+    return { activeNotes, pairedReceiptNo: source.ReceiptNumber || source.DocNumber || "ใบเสร็จรับเงิน" };
+  }
+  if (source.Status === "void") return { activeNotes };
+  return {
+    activeNotes,
+    sourceReceiptNo: (source.ReceiptNumber || "").trim() || null,
+    sourcePaidAmount: parseFloat(source.PaidAmount || "") || 0,
+    sourceDocNumber: source.DocNumber || null,
+  };
+}
+
+/** UX-02: เหตุผลที่รีเซ็ตไม่ได้ (สำหรับแสดงในเมนู) — เฉพาะใบที่ออกเลขแล้ว · ใบอื่นคืน null (ปุ่มไม่แสดงอยู่แล้ว) */
+export function tiResetReasonFor(ti: Row, notes: Row[], billings: Row[]): string | null {
+  if (ti.Status !== "issued") return null;
+  return tiResetBlockReason(ti, tiResetContext(ti, notes, billings));
 }

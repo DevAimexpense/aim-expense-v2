@@ -270,9 +270,12 @@ export function TaxInvoiceDetailClient({
                 setResetError(null);
                 setShowResetModal(true);
               }}
-              disabled={isLoading || header.isPaid}
+              disabled={isLoading || header.isPaid || !!header.resetBlockReason}
               className="app-btn app-btn-secondary"
-              title={header.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : "กลับเป็นร่างเพื่อแก้ไข โดยใช้เลขเดิม"}
+              title={
+                header.resetBlockReason ||
+                (header.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : "กลับเป็นร่างเพื่อแก้ไข โดยใช้เลขเดิม")
+              }
             >
               🔄 รีเซ็ตเพื่อแก้ไข
             </button>

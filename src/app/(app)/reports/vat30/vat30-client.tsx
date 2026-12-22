@@ -124,7 +124,10 @@ export function Vat30Client({ orgName }: { orgName: string }) {
       )}
 
       {/* SALE-01c/01d: แจ้งเตือนที่ต้องจัดการก่อนยื่น */}
-      {q.data && (q.data.output.possibleDuplicates > 0 || q.data.uncoveredReceipts.rows.length > 0) && (
+      {q.data &&
+        (q.data.output.possibleDuplicates > 0 ||
+          q.data.uncoveredReceipts.rows.length > 0 ||
+          q.data.resetDrafts.rows.length > 0) && (
         <div
           className="app-card"
           style={{ marginBottom: "1rem", background: "#fffbeb", border: "1px solid #fcd34d", fontSize: "0.875rem", color: "#92400e" }}
@@ -140,6 +143,17 @@ export function Vat30Client({ orgName }: { orgName: string }) {
             <div>
               · มีใบเสร็จจากใบวางบิลที่มี VAT แต่ยังไม่มีใบกำกับภาษี {q.data.uncoveredReceipts.rows.length} ใบ
               (VAT {formatTHB(q.data.uncoveredReceipts.totalVAT)} บาท) — <strong>ยังไม่รวมในยอดภาษีขาย</strong> ต้องออกใบกำกับภาษีก่อน
+            </div>
+          )}
+          {q.data.resetDrafts.rows.length > 0 && (
+            <div>
+              · มีใบกำกับภาษีที่รีเซ็ตเพื่อแก้ไขค้างอยู่ {q.data.resetDrafts.rows.length} ใบ (
+              {q.data.resetDrafts.rows
+                .slice(0, 5)
+                .map((r) => r.docNumber)
+                .join(", ")}
+              {q.data.resetDrafts.rows.length > 5 ? " …" : ""} · VAT {formatTHB(q.data.resetDrafts.totalVAT)} บาท) —{" "}
+              <strong>ยังไม่รวมในยอดภาษีขาย</strong> กด &ldquo;ออกใบอีกครั้ง&rdquo; ที่หน้าใบกำกับภาษีก่อนยื่น
             </div>
           )}
         </div>

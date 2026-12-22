@@ -34,7 +34,7 @@ import { filedVatPeriodWarning } from "../lib/vat-period";
 import { assertPeriodOpen } from "../lib/period-lock";
 import { activeNotesFor } from "./creditNote.router";
 import { linkSourceBlockReason, linkableTaxInvoices, type LinkCandidate } from "../lib/receipt-output-vat";
-import { isResetDraft, resetDraftDateBlockReason, tiResetBlockReason } from "../lib/ti-reset";
+import { isResetDraft, resetDraftDateBlockReason, tiResetBlockReason, tiResetContext, tiResetReasonFor } from "../lib/ti-reset";
 
 // ===== Schemas =====
 
@@ -242,7 +242,16 @@ export const taxInvoiceRouter = router({
         return (b.CreatedAt || "").localeCompare(a.CreatedAt || "");
       });
 
-      return filtered.map(shapeHeader);
+      // UX-02: เหตุผลที่รีเซ็ตไม่ได้ — ให้เมนูปิดปุ่มพร้อมบอกเหตุผล (server ตรวจซ้ำตอนกดอยู่แล้ว)
+      // อ่านไม่ได้ → ไม่บอกล่วงหน้า (ปุ่มยังกดได้ server ปฏิเสธเอง)
+      const hasIssued = filtered.some((r) => r.Status === "issued");
+      const [notes, billings] = hasIssued
+        ? await Promise.all([
+            sheets.getAll(SHEET_TABS.CREDIT_NOTES).catch(() => [] as Record<string, string>[]),
+            sheets.getAll(SHEET_TABS.BILLINGS).catch(() => [] as Record<string, string>[]),
+          ])
+        : [[], []];
+      return filtered.map((r) => ({ ...shapeHeader(r), resetBlockReason: tiResetReasonFor(r, notes, billings) }));
     }),
 
   getById: featureProcedure("revenueModule")
@@ -271,7 +280,23 @@ export const taxInvoiceRouter = router({
         );
       return {
         // NAME-05: ผู้จัดทำ = ชื่อบนเอกสารปัจจุบันของคนออก (ตรงกับที่พิมพ์บนเอกสาร)
-        header: { ...shapeHeader(header), preparedBy: await printedPreparerName(header) },
+        header: {
+          ...shapeHeader(header),
+          preparedBy: await printedPreparerName(header),
+          // UX-02: เหตุผลที่รีเซ็ตไม่ได้ (กติกาเดียวกับ server)
+          resetBlockReason:
+            header.Status === "issued"
+              ? tiResetReasonFor(
+                  header,
+                  await sheets.getAll(SHEET_TABS.CREDIT_NOTES).catch(() => [] as Record<string, string>[]),
+                  header.SourceBillingID
+                    ? [await sheets.getBillingById(header.SourceBillingID).catch(() => null)].filter(
+                        (b): b is Record<string, string> => !!b,
+                      )
+                    : [],
+                )
+              : null,
+        },
         lines: lines.map(shapeLine),
       };
     }),
@@ -688,11 +713,9 @@ export const taxInvoiceRouter = router({
         }
         await assertPeriodOpen(ctx.org.orgId, fresh.DocDate, "รีเซ็ตใบกำกับภาษี"); // CTRL-01
         const source = fresh.SourceBillingID ? await sheets.getBillingById(fresh.SourceBillingID) : null;
-        const blocked = tiResetBlockReason(fresh, {
-          activeNotes: fresh.Status === "issued" ? await activeNotesFor(sheets, input.taxInvoiceId) : [],
-          pairedReceiptNo:
-            source?.DocKind === "receipt" ? source.ReceiptNumber || source.DocNumber || "ใบเสร็จรับเงิน" : null,
-        });
+        // UX-02: กติกาเดียวกับที่เมนู list/detail ใช้แสดงเหตุผล (tiResetContext)
+        const notes = await sheets.getAll(SHEET_TABS.CREDIT_NOTES).catch(() => [] as Record<string, string>[]);
+        const blocked = tiResetBlockReason(fresh, tiResetContext(fresh, notes, source ? [source] : []));
         if (blocked) throw new TRPCError({ code: "PRECONDITION_FAILED", message: blocked });
 
         await sheets.updateById(SHEET_TABS.TAX_INVOICES, "TaxInvoiceID", input.taxInvoiceId, {

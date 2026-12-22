@@ -23,7 +23,8 @@ import {
   type PeriodCloseSettings,
 } from "@/lib/period-close";
 import { yearMonthBangkok } from "@/lib/utils/date";
-import { getSheetsService } from "../lib/sheets-context";
+import { getSheetsService, ensureTabsCached } from "../lib/sheets-context";
+import { resetDraftsThrough } from "../lib/ti-reset";
 
 const YM = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "เดือนไม่ถูกต้อง");
 
@@ -92,6 +93,29 @@ export const periodCloseRouter = router({
           .slice(0, 3)
           .map((r) => r.Description || r.PaymentID)
           .join(", ")}${waiting.length > 3 ? " …" : ""}) — อนุมัติหรือปฏิเสธที่หน้าอนุมัติก่อนปิดงวด`,
+      });
+    }
+    // TR-01: ใบกำกับที่รีเซ็ตค้าง (ร่างที่มีเลข) ยังไม่ถูกนับในภาษีขาย — ปิดไปก่อน ภ.พ.30 จะขาด และออกใบอีกครั้งไม่ได้
+    // TR-05: แท็บต้องมีก่อนอ่าน · อ่านไม่ได้ = ไม่ปิด (ปิดไปโดยไม่รู้ว่ามีใบค้าง เสี่ยง ภ.พ.30 ขาด) พร้อมข้อความไทย
+    let taxInvoices: Record<string, string>[];
+    try {
+      await ensureTabsCached(sheets, ctx.org.orgId);
+      taxInvoices = await sheets.getTaxInvoices();
+    } catch (err) {
+      console.error("[periodClose] read TaxInvoices failed", err);
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "อ่านข้อมูลใบกำกับภาษีจาก Google Sheet ไม่สำเร็จ — ยังไม่ได้ปิดงวด กรุณาลองใหม่อีกครั้ง",
+      });
+    }
+    const stuck = resetDraftsThrough(taxInvoices, input.month);
+    if (stuck.length > 0) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `มีใบกำกับภาษีที่รีเซ็ตค้างอยู่ ${stuck.length} ใบ (${stuck
+          .slice(0, 3)
+          .map((r) => r.DocNumber)
+          .join(", ")}${stuck.length > 3 ? " …" : ""}) — ยังไม่ถูกนับในภาษีขาย ให้กด "ออกใบอีกครั้ง" หรือยกเลิกใบก่อนปิดงวด`,
       });
     }
     // CTRL-03/03r: ยอดภาษี + รายได้/ค่าใช้จ่าย ตอนปิด (อ่านไม่ได้ → ปิดได้ แค่ไม่มีลายนิ้วมือเดือนนั้น)

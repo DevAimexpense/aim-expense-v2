@@ -9,7 +9,7 @@ import { getOrgContext } from "@/lib/auth/middleware";
 import { getSheetsService } from "@/server/lib/sheets-context";
 import { SHEET_TABS } from "@/server/services/google-sheets.service";
 import { prisma } from "@/lib/prisma";
-import { currentDocumentName } from "@/server/lib/preparer-name";
+import { paymentRequesterName } from "@/server/lib/preparer-name";
 import { todayBangkok } from "@/lib/utils/date";
 import { ReceiptVoucherDocument } from "./document";
 import { AutoFailMessenger } from "@/lib/utils/auto-fail-messenger";
@@ -56,10 +56,9 @@ export default async function ReceiptVoucherPage({
   const payee = await sheets.getPayeeById(payment.PayeeID);
   const org = await prisma.organization.findUnique({ where: { id: orgCtx.orgId } });
   // NAME-05: ผู้เบิก = ชื่อบนเอกสารปัจจุบันของคนที่บันทึกรายการ (เปลี่ยนชื่อแล้วเอกสารเก่าก็เปลี่ยนตาม)
-  // รายการจาก LINE ที่ไม่มีผู้บันทึก ("LINE OA") ไม่ใช่ชื่อคน → ใช้ชื่อผู้เปิดเอกสาร
-  const createdBySnapshot = payment.CreatedBy && payment.CreatedBy !== "LINE OA" ? payment.CreatedBy : "";
+  // รายการจาก LINE: ผู้ส่งจริง (LineSenderId) ก่อนแอดมินที่ผูกกลุ่ม · "LINE OA" ไม่ใช่ชื่อคน
   const requesterName =
-    (await currentDocumentName(payment.CreatedByUserId, createdBySnapshot)) ||
+    (await paymentRequesterName(payment)) || // NAME-06: LINE กลุ่ม = ผู้ส่งจริง
     orgCtx.userNames.documentName ||
     session.displayName;
   if (!org) redirect("/");

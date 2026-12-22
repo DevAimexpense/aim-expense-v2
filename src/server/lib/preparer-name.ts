@@ -31,3 +31,31 @@ export async function currentDocumentName(userIdRaw: string | undefined | null, 
     return snapshot;
   }
 }
+
+/**
+ * NAME-06: ผู้เบิกบนเอกสารฝั่งรายจ่าย (ใบรับรองแทนใบเสร็จ / ใบสำคัญจ่าย) = ชื่อบนเอกสารปัจจุบันของผู้ส่งจริง
+ * - รายการจาก LINE: CreatedByUserId = แอดมินที่ผูกกลุ่ม ไม่ใช่คนส่ง → ใช้ผู้ใช้ที่ผูกกับ LineSenderId ก่อน
+ *   (คนส่งยังไม่ได้สมัครในระบบ → ใช้แอดมินที่ผูกกลุ่ม ผู้รับผิดชอบกลุ่มนั้น)
+ * - "LINE OA" ไม่ใช่ชื่อคน ไม่ใช้เป็น snapshot
+ */
+export async function paymentRequesterName(p: {
+  CreatedBy?: string;
+  CreatedByUserId?: string;
+  LineSenderId?: string;
+}): Promise<string> {
+  const snapshot = p.CreatedBy && p.CreatedBy !== "LINE OA" ? p.CreatedBy : "";
+  const lineSender = (p.LineSenderId || "").trim();
+  if (lineSender) {
+    try {
+      const sender = await prisma.user.findUnique({
+        where: { lineUserId: lineSender },
+        select: { displayName: true, documentName: true, lineDisplayName: true, fullName: true },
+      });
+      const name = sender ? issuedDocPreparerName(sender, "") : "";
+      if (name) return name;
+    } catch (err) {
+      console.error("[preparer-name] LINE sender lookup failed — using creator", err);
+    }
+  }
+  return currentDocumentName(p.CreatedByUserId, snapshot);
+}

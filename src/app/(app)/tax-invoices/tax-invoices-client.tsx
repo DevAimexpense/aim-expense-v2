@@ -67,6 +67,8 @@ type Row = {
   vatAmount: number;
   grandTotal: number;
   isPaid: boolean;
+  /** UX-02: เหตุผลที่รีเซ็ตไม่ได้ (จาก server — กติกาเดียวกับตอนกด) */
+  resetBlockReason?: string | null;
   paidAmount: number;
   paidDate: string;
   paymentMethod: "" | "cash" | "transfer" | "cheque";
@@ -261,7 +263,7 @@ export function TaxInvoicesClient() {
         icon: "🔄",
         label: "รีเซ็ตเพื่อแก้ไข",
         hint: "กลับเป็นร่าง ใช้เลขเดิม",
-        disabledReason: r.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : undefined,
+        disabledReason: r.resetBlockReason || (r.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : undefined),
         onSelect: () => openDialog({ kind: "reset", row: r }),
       },
       { key: "d", divider: true },

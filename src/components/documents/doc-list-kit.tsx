@@ -109,7 +109,12 @@ export function ActionMenu({
         close(true);
       }
     };
-    const onMove = () => close();
+    // UI-01: เลื่อนภายในเมนูเอง (เมนูยาวบนจอเตี้ย) ไม่ต้องปิด — ปิดเฉพาะเมื่อหน้า/ตารางเลื่อน
+    const onMove = (e?: Event) => {
+      const t = e?.target;
+      if (t instanceof Node && menuRef.current?.contains(t)) return;
+      close();
+    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", onMove);

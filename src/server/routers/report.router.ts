@@ -43,6 +43,7 @@ import { vendorTaxIdFor, inputVatPeriodDate, singleClosedMonth, periodTotalsDiff
 import { getClosedThrough, getPeriodClose } from "../lib/period-lock";
 import { purchaseNoteInputRows } from "@/lib/purchase-note";
 import { getSheetsService, ensureTabsCached } from "../lib/sheets-context";
+import { isResetDraft } from "../lib/ti-reset";
 import { SHEET_TABS } from "../services/google-sheets.service";
 
 // -------------------------------------------------------------------
@@ -1777,6 +1778,18 @@ export const reportRouter = router({
         .filter((r) => (scope === null || scope.includes(r.eventId)) && r.date >= input.from && r.date <= input.to)
         .map((r) => ({ ...r, linkCandidates: linkableTaxInvoices(r.customerId, r.vatAmount, scopedTis) }))
         .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      // TR-01: ใบกำกับที่รีเซ็ตค้าง (ร่างที่มีเลข) — ไม่รวมในยอด แสดงเป็นรายการยกเว้นให้ออกใบอีกครั้งก่อนยื่น
+      const resetDrafts = scopedTis
+        .filter((t) => isResetDraft(t))
+        .map((t) => ({
+          taxInvoiceId: t.TaxInvoiceID,
+          docNumber: t.DocNumber || "",
+          date: t.DocDate || "",
+          customerName: t.CustomerNameSnapshot || t.CustomerID || "—",
+          vatAmount: num(t.VATAmount),
+        }))
+        .filter((r) => r.date >= input.from && r.date <= input.to)
+        .sort((a, b) => a.docNumber.localeCompare(b.docNumber));
       outputRows.sort((a, b) =>
         a.date !== b.date ? (a.date < b.date ? -1 : 1) : 0,
       );
@@ -1813,6 +1826,11 @@ export const reportRouter = router({
         uncoveredReceipts: {
           rows: uncovered,
           totalVAT: uncovered.reduce((s, r) => s + r.vatAmount, 0),
+        },
+        /** TR-01: ใบกำกับที่รีเซ็ตค้างอยู่ (ไม่รวมในยอดภาษีขายจนกว่าจะออกใบอีกครั้ง) */
+        resetDrafts: {
+          rows: resetDrafts,
+          totalVAT: resetDrafts.reduce((s, r) => s + r.vatAmount, 0),
         },
         /** CTRL-03: เดือนที่ปิดแล้ว — ยอดไม่ตรงกับตอนปิดงวด = มีการแก้ข้อมูลหลังปิด (เช่นแก้ในชีตตรง) */
         closeCheck: closeMonth
