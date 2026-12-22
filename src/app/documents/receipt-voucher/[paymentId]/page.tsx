@@ -9,6 +9,7 @@ import { getOrgContext } from "@/lib/auth/middleware";
 import { getSheetsService } from "@/server/lib/sheets-context";
 import { SHEET_TABS } from "@/server/services/google-sheets.service";
 import { prisma } from "@/lib/prisma";
+import { currentDocumentName } from "@/server/lib/preparer-name";
 import { todayBangkok } from "@/lib/utils/date";
 import { ReceiptVoucherDocument } from "./document";
 import { AutoFailMessenger } from "@/lib/utils/auto-fail-messenger";
@@ -54,6 +55,13 @@ export default async function ReceiptVoucherPage({
   const event = await sheets.getEventById(payment.EventID);
   const payee = await sheets.getPayeeById(payment.PayeeID);
   const org = await prisma.organization.findUnique({ where: { id: orgCtx.orgId } });
+  // NAME-05: ผู้เบิก = ชื่อบนเอกสารปัจจุบันของคนที่บันทึกรายการ (เปลี่ยนชื่อแล้วเอกสารเก่าก็เปลี่ยนตาม)
+  // รายการจาก LINE ที่ไม่มีผู้บันทึก ("LINE OA") ไม่ใช่ชื่อคน → ใช้ชื่อผู้เปิดเอกสาร
+  const createdBySnapshot = payment.CreatedBy && payment.CreatedBy !== "LINE OA" ? payment.CreatedBy : "";
+  const requesterName =
+    (await currentDocumentName(payment.CreatedByUserId, createdBySnapshot)) ||
+    orgCtx.userNames.documentName ||
+    session.displayName;
   if (!org) redirect("/");
 
   return (
@@ -66,7 +74,7 @@ export default async function ReceiptVoucherPage({
         signatureUrl: org.signatureUrl,
         signatoryName: org.signatoryName,
       }}
-      requester={{ name: payment.CreatedBy || orgCtx.userNames.documentName || session.displayName }}
+      requester={{ name: requesterName }}
       payee={{
         name: payee?.PayeeName || "",
         taxId: payee?.TaxID || "",

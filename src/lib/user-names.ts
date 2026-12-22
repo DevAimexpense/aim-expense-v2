@@ -48,11 +48,10 @@ export function pickSessionNames(
 }
 
 /**
- * NAME-04: ชื่อผู้จัดทำที่พิมพ์บนเอกสารที่ออกไปแล้ว — ใช้ชื่อจากโปรไฟล์เฉพาะเมื่อผู้ใช้ "ตั้งเอง"
- * (documentName หรือ displayName) · ไม่ได้ตั้ง → ชื่อที่บันทึกตอนออก
- * (ชื่อ LINE อัปเดตทุกครั้งที่ล็อกอิน — เปลี่ยนชื่อเล่นใน LINE ต้องไม่ทำให้เอกสารเก่าเปลี่ยน)
+ * NAME-05 (พี่ 22/12/2569 — แทน NAME-04): ชื่อผู้ออกที่พิมพ์บนเอกสาร = ชื่อบนเอกสาร "ปัจจุบัน" ของผู้ใช้เสมอ
+ * ไม่ว่าเอกสารจะออกก่อนหรือหลังเปลี่ยนชื่อ (documentName → displayName → ชื่อ LINE → fullName)
+ * ไม่พบผู้ใช้ / ไม่มีชื่อเลย → ชื่อที่บันทึกไว้ตอนออก
  */
 export function issuedDocPreparerName(u: NameFields | null | undefined, snapshot: string): string {
-  if (!u || (!clean(u.documentName) && !clean(u.displayName))) return snapshot;
   return userDocumentName(u) || snapshot;
 }

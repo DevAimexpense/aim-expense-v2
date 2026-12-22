@@ -11,6 +11,7 @@
 // ===========================================
 
 import { roundMoney } from "@/lib/money";
+import { printedPreparerName } from "../lib/preparer-name";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { router, featureProcedure } from "../trpc";
@@ -269,7 +270,8 @@ export const taxInvoiceRouter = router({
             (parseInt(b.LineNumber, 10) || 0),
         );
       return {
-        header: shapeHeader(header),
+        // NAME-05: ผู้จัดทำ = ชื่อบนเอกสารปัจจุบันของคนออก (ตรงกับที่พิมพ์บนเอกสาร)
+        header: { ...shapeHeader(header), preparedBy: await printedPreparerName(header) },
         lines: lines.map(shapeLine),
       };
     }),
