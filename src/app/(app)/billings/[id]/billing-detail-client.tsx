@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import { ensureSalesDocSaved } from "@/lib/utils/auto-gen-doc";
-import { BillingStatusBadge } from "../billings-client";
+import { billingDisplayStatus } from "@/lib/billing-status";
+import { StatusPill } from "@/components/documents/doc-list-kit";
 import { RecordBillingPaymentModal } from "./billing-payment-modal";
 import { ReceiptDateModal } from "./receipt-date-modal";
 import { formatDate } from "@/lib/utils/date";
@@ -21,12 +22,12 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
   const utils = trpc.useUtils();
   const detail = trpc.billing.getById.useQuery({ billingId });
 
-  // spec: บันทึก PDF ลง Drive อัตโนมัติ — ใบวางบิล (ไม่ใช่ร่าง) + ใบเสร็จ (ถ้าออกแล้ว)
+  // spec: บันทึก PDF ลง Drive อัตโนมัติ — ใบวางบิล (มีเลขตั้งแต่บันทึก · ไม่มีร่างแล้ว) + ใบเสร็จ (ถ้าออกแล้ว)
   const bh = detail.data?.header;
   useEffect(() => {
     if (!bh) return;
     const done = () => utils.billing.getById.invalidate({ billingId });
-    if (bh.status !== "draft" && bh.docKind !== "receipt") {
+    if (bh.status !== "void" && bh.docKind !== "receipt") {
       ensureSalesDocSaved({ kind: "billing", id: billingId, version: bh.updatedAt, savedFor: bh.pdfFor, savedUrl: bh.pdfUrl, onDone: done });
     }
     if (bh.receiptNumber) {
@@ -153,7 +154,17 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
         <div>
           <h1 className="app-page-title">
             🧾 {header.docNumber}{" "}
-            <BillingStatusBadge status={header.status} />
+            <StatusPill
+              {...billingDisplayStatus(
+                {
+                  status: header.status,
+                  dueDate: header.dueDate,
+                  balance: header.balance,
+                  linkedTaxInvoiceStatus: tiInfo.data?.linked ? "issued" : "",
+                },
+                orgQuery.data?.entityType === "personal",
+              )}
+            />
           </h1>
           <p className="app-page-subtitle">
             ออก {formatDate(header.docDate)} • ครบกำหนด {formatDate(header.dueDate)}
@@ -273,34 +284,18 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
         {header.status === "draft" && (
           <>
             <button
-              onClick={() =>
-                handleAction(sendMut, `ส่งใบวางบิล ${header.docNumber}?`)
-              }
+              onClick={() => handleAction(sendMut)}
               disabled={isLoading}
-              className="app-btn app-btn-primary"
-            >
-              ✉️ ส่งให้ลูกค้า
-            </button>
-            <Link
-              href={`/billings/${billingId}/edit`}
               className="app-btn app-btn-secondary"
+              title="ส่งใบวางบิลให้ลูกค้าแล้ว"
             >
-              ✏️ แก้ไข
-            </Link>
-            <button
-              onClick={() =>
-                handleAction(voidMut, `ยกเลิกใบวางบิล ${header.docNumber}?`)
-              }
-              disabled={isLoading}
-              className="app-btn app-btn-ghost"
-              style={{ color: "#dc2626" }}
-            >
-              🗑️ ยกเลิก
+              {orgQuery.data?.entityType === "personal" ? "✉️ ส่งให้ลูกค้า" : "✉️ วางบิลแล้ว"}
             </button>
           </>
         )}
         {/* แก้ไขได้หลังส่ง/รับเงินแล้วด้วย — SALE-19/20: แต่ไม่ได้เมื่อออกใบเสร็จ หรือมีใบกำกับออกเลขแล้ว */}
-        {(header.status === "sent" ||
+        {(header.status === "draft" ||
+          header.status === "sent" ||
           header.status === "partial" ||
           header.status === "paid") &&
           !!header.customerId &&
@@ -314,7 +309,7 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
               ✏️ แก้ไข
             </Link>
           )}
-        {(header.status === "sent" || header.status === "partial") && (
+        {(header.status === "draft" || header.status === "sent" || header.status === "partial") && (
           <>
             <button
               onClick={() =>
@@ -330,7 +325,8 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
         )}
         {/* ใบกำกับภาษีต้องมี VAT — เอกสาร "ไม่มี VAT" ออก TI ไม่ได้ */}
         {canTaxInvoice &&
-          (header.status === "sent" ||
+          (header.status === "draft" ||
+            header.status === "sent" ||
             header.status === "partial" ||
             header.status === "paid") && (
           <Link
@@ -341,9 +337,9 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
           </Link>
         )}
         {/* บันทึกรับเงิน — ใบที่ออกใบกำกับภาษีไม่ได้ (ไม่จด VAT / ใบไม่มี VAT) ต้องบันทึกที่นี่
-            ไม่งั้นค้างที่ "ส่งแล้ว" ออกใบเสร็จไม่ได้ (ใบที่มี VAT บันทึกที่หน้าใบกำกับภาษี) */}
+            ไม่งั้นค้างอยู่ ออกใบเสร็จไม่ได้ (ใบที่มี VAT บันทึกที่หน้าใบกำกับภาษี) · รับเงินได้ตั้งแต่ "รอวางบิล" */}
         {!canTaxInvoice &&
-          (header.status === "sent" || header.status === "partial") &&
+          (header.status === "draft" || header.status === "sent" || header.status === "partial") &&
           header.balance > 0 && (
             <button
               onClick={() => setShowPayment(true)}

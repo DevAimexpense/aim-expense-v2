@@ -70,6 +70,7 @@ export function EditBillingClient({ billingId }: { billingId: string }) {
   const { header, lines } = detail.data;
   const initial: InitialBillingData = {
     billingId: header.billingId,
+    docNumber: header.docNumber,
     customerId: header.customerId,
     docDate: header.docDate,
     dueDate: header.dueDate,
@@ -97,7 +98,7 @@ export function EditBillingClient({ billingId }: { billingId: string }) {
       : header.status === "partial"
         ? "ใบวางบิลนี้รับเงินบางส่วนแล้ว — ยอดที่รับไว้คงเดิม ยอดรวมใหม่ต้องไม่น้อยกว่ายอดที่รับแล้ว"
         : header.status === "sent"
-          ? "ใบวางบิลนี้ส่งให้ลูกค้าแล้ว — อย่าลืมส่งฉบับแก้ไขให้ลูกค้าอีกครั้ง"
+          ? "ใบวางบิลนี้วางบิลแล้ว — อย่าลืมส่งฉบับแก้ไขให้ลูกค้าอีกครั้ง"
           : undefined;
 
   return <NewBillingClient mode="edit" initial={initial} notice={notice} />;

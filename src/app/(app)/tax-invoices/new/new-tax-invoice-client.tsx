@@ -9,6 +9,22 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
+import {
+  blockEnterSubmit,
+  DocCustomerBlock,
+  DocFootGrid,
+  DocFormBottomBar,
+  DocFormSheet,
+  DocFormTopBar,
+  DocHeadGrid,
+  DocMetaRow,
+  DocOption,
+  DocOptionsRow,
+  DocPriceTypeSelect,
+  DocSectionTitle,
+  DocSummary,
+  DocTotalHero,
+} from "@/components/documents/doc-form-layout";
 
 const round2 = roundMoney; // RPT-09
 
@@ -43,6 +59,15 @@ const formatTHB = (n: number) =>
     maximumFractionDigits: 2,
   });
 
+const emptyLine = () => ({
+  description: "",
+  expenseNature: "service" as "goods" | "service",
+  quantity: 1,
+  unitPrice: 0,
+  discountPercent: 0,
+  notes: "",
+});
+
 function todayISO() {
   return todayBangkok();
 }
@@ -61,6 +86,8 @@ const newLineId = () => Math.random().toString(36).slice(2, 9);
 
 export interface InitialTaxInvoiceData {
   taxInvoiceId: string;
+  /** เลขที่เอกสาร (ร่างที่มีเลข / ใบที่ออกแล้ว) */
+  docNumber?: string;
   customerId: string;
   docDate: string;
   projectName: string;
@@ -89,6 +116,32 @@ interface Props {
   reissueNumber?: string;
 }
 
+type FormState = {
+  customerId: string;
+  branchId: string;
+  docDate: string;
+  projectName: string;
+  eventId: string;
+  vatIncluded: boolean;
+  discountAmount: number;
+  notes: string;
+  lines: LineState[];
+};
+
+function toForm(d?: Omit<InitialTaxInvoiceData, "taxInvoiceId" | "docNumber" | "docDate"> & { docDate?: string }): FormState {
+  return {
+    customerId: d?.customerId || "",
+    branchId: "",
+    docDate: d?.docDate || todayISO(),
+    projectName: d?.projectName || "",
+    eventId: d?.eventId || "",
+    vatIncluded: d?.vatIncluded ?? false,
+    discountAmount: d?.discountAmount || 0,
+    notes: d?.notes || "",
+    lines: (d?.lines?.length ? d.lines : [emptyLine()]).map((l) => ({ id: newLineId(), ...l })),
+  };
+}
+
 export function NewTaxInvoiceClient({
   mode,
   initial,
@@ -102,90 +155,44 @@ export function NewTaxInvoiceClient({
   const customersQuery = trpc.customer.list.useQuery();
   const eventsQuery = trpc.event.list.useQuery();
   const branchesQuery = trpc.branch.list.useQuery();
+  const profileQuery = trpc.user.myProfile.useQuery(undefined, { enabled: mode === "create" });
   const customers = customersQuery.data || [];
   const events = eventsQuery.data || [];
   const branches = branchesQuery.data || [];
 
   const createMut = trpc.taxInvoice.create.useMutation();
   const updateMut = trpc.taxInvoice.update.useMutation();
-  const convertFromBillingMut = trpc.taxInvoice.convertFromBilling.useMutation();
-  const convertFromQuotationMut =
-    trpc.taxInvoice.convertFromQuotation.useMutation();
 
-  const [convertingMsg, setConvertingMsg] = useState<string | null>(null);
-  const convertedRef = useRef(false);
-
-  // Convert flow on mount (server-side decided which one)
+  // สร้างจากใบวางบิล/ใบเสนอราคา: เติมข้อมูลในฟอร์มให้ตรวจก่อน แล้วกด "บันทึกเอกสาร" = ออกเลข (ไม่สร้างร่างล่วงหน้า)
+  const fromSource = !!(fromBilling || fromQuotation);
+  const prefill = trpc.taxInvoice.prefill.useQuery(
+    { billingId: fromBilling || undefined, quotationId: fromQuotation || undefined },
+    { enabled: fromSource, retry: false, refetchOnWindowFocus: false },
+  );
+  const [form, setForm] = useState<FormState>(() => toForm(initial));
+  const prefilledRef = useRef(false);
   useEffect(() => {
-    if (convertedRef.current) return;
-    if (!fromBilling && !fromQuotation) return;
-    convertedRef.current = true;
-    (async () => {
-      try {
-        if (fromBilling) {
-          setConvertingMsg(`กำลังสร้างใบกำกับภาษีจากใบวางบิล ${fromBilling}…`);
-          const r = await convertFromBillingMut.mutateAsync({
-            billingId: fromBilling,
-          });
-          utils.taxInvoice.list.invalidate();
-          router.replace(`/tax-invoices/${r.taxInvoiceId}`);
-        } else if (fromQuotation) {
-          setConvertingMsg(`กำลังสร้างใบกำกับภาษีจากใบเสนอราคา ${fromQuotation}…`);
-          const r = await convertFromQuotationMut.mutateAsync({
-            quotationId: fromQuotation,
-          });
-          utils.taxInvoice.list.invalidate();
-          router.replace(`/tax-invoices/${r.taxInvoiceId}`);
-        }
-      } catch (e) {
-        setConvertingMsg(
-          `แปลงไม่สำเร็จ: ${e instanceof Error ? e.message : "เกิดข้อผิดพลาด"}`,
-        );
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromBilling, fromQuotation]);
+    const d = prefill.data;
+    if (!d || prefilledRef.current) return;
+    if (d.existingTaxInvoiceId) {
+      router.replace(`/tax-invoices/${d.existingTaxInvoiceId}`); // SALE-05: ต้นทางนี้มีใบกำกับแล้ว → เปิดใบเดิม
+      return;
+    }
+    if (d.data) {
+      prefilledRef.current = true;
+      setForm(toForm(d.data));
+    }
+  }, [prefill.data, router]);
 
-  const [form, setForm] = useState(() => ({
-    customerId: initial?.customerId || "",
-    branchId: "",
-    docDate: initial?.docDate || todayISO(),
-    projectName: initial?.projectName || "",
-    eventId: initial?.eventId || "",
-    vatIncluded: initial?.vatIncluded ?? false,
-    discountAmount: initial?.discountAmount || 0,
-    notes: initial?.notes || "",
-    lines: (initial?.lines || [
-      {
-        description: "",
-        expenseNature: "service" as const,
-        quantity: 1,
-        unitPrice: 0,
-        discountPercent: 0,
-        notes: "",
-      },
-    ]).map(
-      (l): LineState => ({
-        id: newLineId(),
-        description: l.description,
-        expenseNature: l.expenseNature,
-        quantity: l.quantity,
-        unitPrice: l.unitPrice,
-        discountPercent: l.discountPercent,
-        notes: l.notes,
-      }),
-    ),
-  }));
   const [error, setError] = useState<string | null>(null);
 
-  const selectedCustomer = customers.find(
-    (c) => c.customerId === form.customerId,
-  );
+  const selectedCustomer = customers.find((c) => c.customerId === form.customerId);
 
   const totals = useMemo(
     () => computeTotalsClient(form.lines, form.vatIncluded, form.discountAmount),
     [form.lines, form.vatIncluded, form.discountAmount],
   );
+  const sumLines = round2(totals.lineTotals.reduce((a, b) => a + b, 0));
 
   const updateLine = (id: string, patch: Partial<LineState>) => {
     setForm((f) => ({
@@ -194,21 +201,7 @@ export function NewTaxInvoiceClient({
     }));
   };
   const addLine = () => {
-    setForm((f) => ({
-      ...f,
-      lines: [
-        ...f.lines,
-        {
-          id: newLineId(),
-          description: "",
-          expenseNature: "service",
-          quantity: 1,
-          unitPrice: 0,
-          discountPercent: 0,
-          notes: "",
-        },
-      ],
-    }));
+    setForm((f) => ({ ...f, lines: [...f.lines, { id: newLineId(), ...emptyLine() }] }));
   };
   const removeLine = (id: string) => {
     setForm((f) =>
@@ -233,15 +226,19 @@ export function NewTaxInvoiceClient({
         return `รายการที่ ${idx + 1}: ส่วนลด % ต้องอยู่ระหว่าง 0-100`;
     }
     if (form.discountAmount < 0) return "ส่วนลดท้ายบิลต้องไม่ติดลบ";
+    if (selectedCustomer && !selectedCustomer.taxId)
+      return "ลูกค้านี้ไม่มีเลขประจำตัวผู้เสียภาษี — เพิ่มที่หน้าลูกค้าก่อน จึงจะออกใบกำกับภาษีได้";
     return null;
   };
 
+  const submitLock = useRef(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     const v = validate();
     if (v) {
       setError(v);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     const payload = {
@@ -262,212 +259,170 @@ export function NewTaxInvoiceClient({
         notes: l.notes.trim() || undefined,
       })),
     };
+    // NODRAFT-01: กันกดซ้ำก่อน re-render (บันทึก = ได้เลขเอกสาร) — ปล่อยเมื่อ error เท่านั้น (สำเร็จ = เปลี่ยนหน้า)
+    if (submitLock.current) return;
+    submitLock.current = true;
     try {
+      let id: string;
+      let r: { docNumber: string; warning?: string };
       if (mode === "edit" && initial) {
-        const r = await updateMut.mutateAsync({
+        // ใบที่ออกแล้ว (รีเซ็ต) = เขียนทับเลขเดิม · ร่างค้าง = แก้แล้วออกเลขทันที
+        r = await updateMut.mutateAsync({
           taxInvoiceId: initial.taxInvoiceId,
           resetReason,
+          issue: !resetReason,
           ...payload,
         });
-        // CTRL-13: แก้ใบในงวด ภ.พ.30 ที่ยื่นไปแล้ว → เตือน (เด้งเฉพาะมีคำเตือน — DLG-01)
-        if (resetReason && r.warning) void appAlert(`บันทึกใบกำกับภาษี ${r.docNumber} แล้ว (เลขเดิม)\n\n⚠️ ${r.warning}`);
-        utils.taxInvoice.list.invalidate();
-        utils.taxInvoice.getById.invalidate({
-          taxInvoiceId: initial.taxInvoiceId,
-        });
-        router.push(`/tax-invoices/${initial.taxInvoiceId}`);
+        id = initial.taxInvoiceId;
       } else {
-        const result = await createMut.mutateAsync(payload);
-        utils.taxInvoice.list.invalidate();
-        router.push(`/tax-invoices/${result.taxInvoiceId}`);
+        // บันทึกเอกสาร = ออกเลขทันที (Pim 22/12/2569 — ไม่มีร่าง)
+        const res = await createMut.mutateAsync({
+          ...payload,
+          sourceBillingId: fromBilling || undefined,
+          sourceQuotationId: fromQuotation || undefined,
+          issue: true,
+        });
+        r = res;
+        id = res.taxInvoiceId;
       }
+      utils.taxInvoice.list.invalidate();
+      utils.taxInvoice.getById.invalidate({ taxInvoiceId: id });
+      if (fromBilling) utils.billing.invalidate();
+      // CTRL-13: งวด ภ.พ.30 ที่ยื่นไปแล้ว → เตือน (เด้งเฉพาะมีคำเตือน — DLG-01)
+      if (r.warning) void appAlert(`บันทึกใบกำกับภาษี ${r.docNumber} แล้ว\n\n⚠️ ${r.warning}`);
+      router.push(`/tax-invoices/${id}`);
     } catch (e) {
+      submitLock.current = false;
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
   const isLoading = createMut.isPending || updateMut.isPending;
 
-  // Convert flow takes over the page
-  if (fromBilling || fromQuotation) {
+  if (fromSource && !prefilledRef.current) {
+    const label = fromBilling ? "ใบวางบิล" : "ใบเสนอราคา";
     return (
       <div className="app-page">
-        <div className="app-page-header">
-          <div>
-            <h1 className="app-page-title">🧮 สร้างใบกำกับภาษี</h1>
-          </div>
-          <Link href="/tax-invoices" className="app-btn app-btn-secondary">
-            ← กลับ
-          </Link>
-        </div>
-        <div className="app-card" style={{ marginTop: "1rem" }}>
-          <p style={{ fontSize: "0.875rem", color: "#64748b" }}>
-            {convertingMsg || "กำลังเตรียมข้อมูล…"}
+        <div className="app-card">
+          <p style={{ fontSize: "0.875rem", color: prefill.error ? "#b91c1c" : "#64748b", margin: 0 }}>
+            {prefill.error
+              ? `สร้างใบกำกับภาษีจาก${label}ไม่ได้: ${prefill.error.message}`
+              : `กำลังดึงข้อมูลจาก${label}…`}
           </p>
+          {prefill.error && (
+            <Link href="/tax-invoices" className="app-btn app-btn-secondary" style={{ marginTop: "0.75rem" }}>
+              ← กลับ
+            </Link>
+          )}
         </div>
       </div>
     );
   }
 
-  // Customer requirements check (for issue gate — shown as info)
-  const customerReady =
-    selectedCustomer &&
-    !!selectedCustomer.taxId &&
-    (selectedCustomer.branchType === "HQ" ||
-      selectedCustomer.branchType === "Branch");
+  const customerWarning =
+    selectedCustomer && !selectedCustomer.taxId
+      ? "ลูกค้านี้ไม่มีเลขประจำตัวผู้เสียภาษี — ใบกำกับภาษีต้องมี เพิ่มที่หน้าลูกค้าก่อน"
+      : null;
+  const docNumber = reissueNumber || initial?.docNumber || "";
+  const saveLabel = reissueNumber ? `บันทึกเอกสาร (เลขเดิม)` : "บันทึกเอกสาร";
+  const closeHref = initial ? `/tax-invoices/${initial.taxInvoiceId}` : "/tax-invoices";
+  const sourceLabel = fromBilling
+    ? `ใบวางบิล ${prefill.data?.data?.sourceDocNumber || ""}`
+    : fromQuotation
+      ? `ใบเสนอราคา ${prefill.data?.data?.sourceDocNumber || ""}`
+      : "";
 
   return (
     <div className="app-page">
-      <div className="app-page-header">
-        <div>
-          <h1 className="app-page-title">
-            {reissueNumber
-              ? `🔄 รีเซ็ตเพื่อแก้ไข ${reissueNumber}`
-              : mode === "edit"
-                ? "✏️ แก้ไขใบกำกับภาษี"
-                : "🧮 สร้างใบกำกับภาษี"}
-          </h1>
-          <p className="app-page-subtitle">
-            {reissueNumber
-              ? `บันทึกแล้วออกใบใหม่ด้วยเลขเดิม ${reissueNumber} ทันที · วันที่ต้องอยู่ในเดือนเดิม · เหตุผล: ${resetReason || "—"}`
-              : "บันทึกเป็น draft ก่อน — ออกเลข (issue) ในหน้ารายละเอียดเมื่อพร้อม"}
-          </p>
-        </div>
-        <Link href="/tax-invoices" className="app-btn app-btn-secondary">
-          ← กลับ
-        </Link>
-      </div>
+      <form onSubmit={handleSubmit} onKeyDown={blockEnterSubmit}>
+        <DocFormTopBar
+          icon="🧮"
+          title={reissueNumber ? "รีเซ็ตเพื่อแก้ไขใบกำกับภาษี" : mode === "edit" ? "แก้ไขใบกำกับภาษี" : "สร้างใบกำกับภาษี"}
+          docNumber={docNumber}
+          numberHint="ระบบออกเลขใบกำกับภาษีให้อัตโนมัติเมื่อกดบันทึก (เรียงต่อเนื่องรายเดือน)"
+          closeHref={closeHref}
+          saveLabel={saveLabel}
+          saving={isLoading}
+          saveDisabled={!!customerWarning}
+          saveTitle={customerWarning || undefined}
+        />
 
-      {error && <div className="app-error-msg">{error}</div>}
-
-      <form onSubmit={handleSubmit}>
-        {/* Section 1: Customer */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">1. ลูกค้า</h2>
+        {reissueNumber && (
+          <div className="docf-warn" style={{ marginBottom: "1rem", background: "#eff6ff", borderColor: "#bfdbfe", color: "#1e3a8a" }}>
+            🔄 บันทึกแล้วออกใบใหม่ด้วยเลขเดิม {reissueNumber} ทันที · วันที่ต้องอยู่ในเดือนเดิม · เหตุผล: {resetReason || "—"}
           </div>
-          <div className="app-form-group">
-            <label className="app-label app-label-required">เลือกลูกค้า</label>
-            <select
-              value={form.customerId}
-              onChange={(e) => setForm({ ...form, customerId: e.target.value })}
-              className="app-select"
-            >
-              <option value="">— เลือกลูกค้า —</option>
-              {customers.map((c) => (
-                <option key={c.customerId} value={c.customerId}>
-                  {c.customerName}
-                  {c.taxId ? ` (${c.taxId})` : ""}
-                </option>
-              ))}
-            </select>
-            <p className="app-hint">
-              ไม่มีในรายการ?{" "}
-              <Link href="/customers" target="_blank" style={{ color: "#2563eb" }}>
-                เพิ่มลูกค้าที่ /customers
-              </Link>
-            </p>
-          </div>
+        )}
+        {error && <div className="app-error-msg">{error}</div>}
 
-          {mode === "create" && branches.length > 0 && (
-            <div className="app-form-group">
-              <label className="app-label">สาขาที่ออกเอกสาร</label>
-              <select
-                value={form.branchId}
-                onChange={(e) =>
-                  setForm({ ...form, branchId: e.target.value })
-                }
-                className="app-select"
-              >
-                <option value="">สำนักงานใหญ่</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    สาขา {b.branchNumber} — {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {selectedCustomer && (
-            <div
-              style={{
-                padding: "0.75rem",
-                background: customerReady ? "#f0fdf4" : "#fef3c7",
-                border: `1px solid ${customerReady ? "#bbf7d0" : "#fde68a"}`,
-                borderRadius: "0.5rem",
-                fontSize: "0.8125rem",
-              }}
-            >
-              <div>
-                <strong>เลขผู้เสียภาษี:</strong>{" "}
-                {selectedCustomer.taxId || (
-                  <span style={{ color: "#b45309" }}>— (ต้องมีก่อน issue)</span>
-                )}{" "}
-                {selectedCustomer.branchType === "Branch"
-                  ? `(สาขา ${selectedCustomer.branchNumber})`
-                  : selectedCustomer.branchType === "HQ"
-                    ? "(สำนักงานใหญ่)"
-                    : ""}
-              </div>
-              {selectedCustomer.address && (
-                <div>
-                  <strong>ที่อยู่:</strong> {selectedCustomer.address}
-                </div>
-              )}
-              {!customerReady && (
-                <div
-                  style={{
-                    marginTop: "0.5rem",
-                    color: "#b45309",
-                    fontWeight: 500,
-                  }}
+        <DocFormSheet>
+          <DocHeadGrid
+            left={
+              <DocCustomerBlock
+                customers={customers}
+                value={form.customerId}
+                onChange={(id) => setForm({ ...form, customerId: id })}
+                addressOf={(c) => c.address || c.billingAddress || ""}
+                warning={customerWarning}
+              />
+            }
+            right={
+              <>
+                <DocTotalHero amount={totals.grandTotal} />
+                <DocMetaRow
+                  label="วันที่"
+                  required
+                  hint="วันส่งมอบสินค้า/ให้บริการเสร็จ · ห้ามเป็นวันในอนาคต"
                 >
-                  ⚠️ ลูกค้านี้ขาดข้อมูล TaxID/Branch — ออกเป็น draft ได้
-                  แต่ออกเลข (issue) ไม่ได้จนกว่าจะกรอกครบ
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+                  <DateInput
+                    value={form.docDate}
+                    onChange={(v) => setForm({ ...form, docDate: v })}
+                    max={todayISO()}
+                    className="app-input"
+                  />
+                </DocMetaRow>
+                {mode === "create" && branches.length > 0 && (
+                  <DocMetaRow label="สาขาที่ออก" htmlFor="docf-branch">
+                    <select
+                      id="docf-branch"
+                      value={form.branchId}
+                      onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+                      className="app-select"
+                    >
+                      <option value="">สำนักงานใหญ่</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          สาขา {b.branchNumber} — {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </DocMetaRow>
+                )}
+                {mode === "create" && (
+                  <DocMetaRow
+                    label="ผู้จัดทำ"
+                    hint={
+                      <Link href="/account/profile" target="_blank" className="docf-link">
+                        เปลี่ยนชื่อบนเอกสาร ↗
+                      </Link>
+                    }
+                  >
+                    <div className="docf-meta-static">{profileQuery.data?.effectiveDocumentName || "—"}</div>
+                  </DocMetaRow>
+                )}
+                {sourceLabel && (
+                  <DocMetaRow label="อ้างอิง">
+                    <div className="docf-meta-static mono">{sourceLabel}</div>
+                  </DocMetaRow>
+                )}
+              </>
+            }
+          />
 
-        {/* Section 2: Document info */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">2. ข้อมูลเอกสาร</h2>
-          </div>
-          <div className="app-form-grid cols-2">
-            <div className="app-form-group">
-              <label className="app-label app-label-required">
-                วันที่ส่งมอบ/วันให้บริการเสร็จสิ้น
-              </label>
-              <DateInput
-                value={form.docDate}
-                onChange={(v) => setForm({ ...form, docDate: v })}
-                max={todayISO()}
-                className="app-input"
-              />
-              <p className="app-hint">
-                ห้ามเป็นวันในอนาคต — backdate มากกว่า 7 วันจะมี warning
-              </p>
-            </div>
-            <div className="app-form-group">
-              <label className="app-label">ชื่อโครงการ / งาน</label>
-              <input
-                type="text"
-                value={form.projectName}
-                onChange={(e) =>
-                  setForm({ ...form, projectName: e.target.value })
-                }
-                className="app-input"
-                maxLength={200}
-              />
-            </div>
-          </div>
-          <div className="app-form-grid cols-2">
-            <div className="app-form-group">
-              <label className="app-label">โปรเจกต์ภายใน (optional)</label>
+          <DocOptionsRow>
+            <DocOption label="โปรเจกต์" htmlFor="docf-event">
               <select
+                id="docf-event"
                 value={form.eventId}
                 onChange={(e) => setForm({ ...form, eventId: e.target.value })}
                 className="app-select"
@@ -479,293 +434,180 @@ export function NewTaxInvoiceClient({
                   </option>
                 ))}
               </select>
-            </div>
-          </div>
-        </div>
+            </DocOption>
+            <DocOption label="ชื่องาน" htmlFor="docf-project">
+              <input
+                id="docf-project"
+                type="text"
+                value={form.projectName}
+                onChange={(e) => setForm({ ...form, projectName: e.target.value })}
+                className="app-input"
+                maxLength={200}
+                placeholder="ชื่อโครงการ / งาน"
+              />
+            </DocOption>
+            <DocOption label="ราคาสินค้า">
+              <DocPriceTypeSelect
+                value={form.vatIncluded ? "inclusive" : "exclusive"}
+                onChange={(v) => setForm({ ...form, vatIncluded: v === "inclusive" })}
+              />
+            </DocOption>
+          </DocOptionsRow>
 
-        {/* Section 3: Lines (with goods/service) */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">3. รายการ</h2>
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="app-table" style={{ minWidth: "820px" }}>
-              <thead>
-                <tr>
-                  <th style={{ width: "40px" }}>#</th>
-                  <th>รายละเอียด</th>
-                  <th style={{ width: "100px" }}>ประเภท</th>
-                  <th style={{ width: "90px" }}>จำนวน</th>
-                  <th style={{ width: "120px" }}>ราคา/หน่วย</th>
-                  <th style={{ width: "80px" }}>ส่วนลด %</th>
-                  <th style={{ width: "120px" }} className="text-right">
-                    ยอดรวม
-                  </th>
-                  <th style={{ width: "40px" }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {form.lines.map((line, idx) => (
-                  <tr key={line.id}>
-                    <td className="text-center">{idx + 1}</td>
-                    <td>
-                      <input
-                        type="text"
-                        value={line.description}
-                        onChange={(e) =>
-                          updateLine(line.id, { description: e.target.value })
-                        }
-                        className="app-input"
-                        maxLength={500}
-                      />
-                    </td>
-                    <td>
-                      <select
-                        value={line.expenseNature}
-                        onChange={(e) =>
-                          updateLine(line.id, {
-                            expenseNature: e.target.value as "goods" | "service",
-                          })
-                        }
-                        className="app-select"
-                      >
-                        <option value="service">บริการ</option>
-                        <option value="goods">สินค้า</option>
-                      </select>
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={line.quantity}
-                        onChange={(e) =>
-                          updateLine(line.id, {
-                            quantity: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        min={0}
-                        step={0.01}
-                        className="app-input num"
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={line.unitPrice}
-                        onChange={(e) =>
-                          updateLine(line.id, {
-                            unitPrice: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        min={0}
-                        step={0.01}
-                        className="app-input num"
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={line.discountPercent}
-                        onChange={(e) =>
-                          updateLine(line.id, {
-                            discountPercent: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        min={0}
-                        max={100}
-                        step={0.5}
-                        className="app-input num"
-                      />
-                    </td>
-                    <td className="text-right num">
-                      {formatTHB(totals.lineTotals[idx] || 0)}
-                    </td>
-                    <td className="text-center">
-                      <button
-                        type="button"
-                        onClick={() => removeLine(line.id)}
-                        disabled={form.lines.length <= 1}
-                        className="app-btn app-btn-ghost app-btn-icon app-btn-sm"
-                        style={{
-                          color:
-                            form.lines.length <= 1 ? "#cbd5e1" : "#dc2626",
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </td>
+          <DocSectionTitle>รายการสินค้า / บริการ</DocSectionTitle>
+          <div className="docf-lines">
+            <div style={{ overflowX: "auto" }}>
+              <table className="app-table" style={{ minWidth: "820px" }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: "40px" }}>#</th>
+                    <th>รายละเอียด</th>
+                    <th style={{ width: "110px" }}>ประเภท</th>
+                    <th style={{ width: "90px" }}>จำนวน</th>
+                    <th style={{ width: "130px" }}>ราคา/หน่วย</th>
+                    <th style={{ width: "90px" }}>ส่วนลด %</th>
+                    <th style={{ width: "130px" }} className="text-right">
+                      มูลค่า
+                    </th>
+                    <th style={{ width: "40px" }}></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <button
-            type="button"
-            onClick={addLine}
-            className="app-btn app-btn-secondary app-btn-sm"
-            style={{ marginTop: "0.75rem" }}
-          >
-            + เพิ่มรายการ
-          </button>
-        </div>
-
-        {/* Section 4: Totals */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">4. ยอดรวม</h2>
-          </div>
-          <div className="app-form-grid cols-2">
-            <div>
-              <div className="app-form-group">
-                <label className="app-label">โหมด VAT</label>
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <label
-                    style={{
-                      flex: 1,
-                      padding: "0.5rem 0.75rem",
-                      border: `2px solid ${form.vatIncluded ? "#e2e8f0" : "#2563eb"}`,
-                      background: form.vatIncluded ? "white" : "#eff6ff",
-                      borderRadius: "0.5rem",
-                      cursor: "pointer",
-                      fontSize: "0.8125rem",
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      checked={!form.vatIncluded}
-                      onChange={() => setForm({ ...form, vatIncluded: false })}
-                      style={{ marginRight: "0.5rem" }}
-                    />
-                    ราคายังไม่รวม VAT
-                  </label>
-                  <label
-                    style={{
-                      flex: 1,
-                      padding: "0.5rem 0.75rem",
-                      border: `2px solid ${form.vatIncluded ? "#2563eb" : "#e2e8f0"}`,
-                      background: form.vatIncluded ? "#eff6ff" : "white",
-                      borderRadius: "0.5rem",
-                      cursor: "pointer",
-                      fontSize: "0.8125rem",
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      checked={form.vatIncluded}
-                      onChange={() => setForm({ ...form, vatIncluded: true })}
-                      style={{ marginRight: "0.5rem" }}
-                    />
-                    ราคารวม VAT แล้ว
-                  </label>
-                </div>
-              </div>
-              <div className="app-form-group">
-                <label className="app-label">ส่วนลดท้ายบิล (บาท)</label>
-                <input
-                  type="number"
-                  value={form.discountAmount}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      discountAmount: parseFloat(e.target.value) || 0,
-                    })
-                  }
-                  min={0}
-                  step={0.01}
-                  className="app-input num"
-                />
-              </div>
+                </thead>
+                <tbody>
+                  {form.lines.map((line, idx) => (
+                    <tr key={line.id}>
+                      <td className="text-center">{idx + 1}</td>
+                      <td>
+                        <input
+                          type="text"
+                          value={line.description}
+                          onChange={(e) => updateLine(line.id, { description: e.target.value })}
+                          className="app-input"
+                          maxLength={500}
+                          aria-label={`รายละเอียดรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td>
+                        <select
+                          value={line.expenseNature}
+                          onChange={(e) =>
+                            updateLine(line.id, {
+                              expenseNature: e.target.value as "goods" | "service",
+                            })
+                          }
+                          className="app-select"
+                          aria-label={`ประเภทรายการที่ ${idx + 1}`}
+                        >
+                          <option value="service">บริการ</option>
+                          <option value="goods">สินค้า</option>
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          value={line.quantity}
+                          onChange={(e) => updateLine(line.id, { quantity: parseFloat(e.target.value) || 0 })}
+                          min={0}
+                          step={0.01}
+                          className="app-input num"
+                          aria-label={`จำนวนรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          value={line.unitPrice}
+                          onChange={(e) => updateLine(line.id, { unitPrice: parseFloat(e.target.value) || 0 })}
+                          min={0}
+                          step={0.01}
+                          className="app-input num"
+                          aria-label={`ราคาต่อหน่วยรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          value={line.discountPercent}
+                          onChange={(e) => updateLine(line.id, { discountPercent: parseFloat(e.target.value) || 0 })}
+                          min={0}
+                          max={100}
+                          step={0.5}
+                          className="app-input num"
+                          aria-label={`ส่วนลดรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td className="text-right num">{formatTHB(totals.lineTotals[idx] || 0)}</td>
+                      <td className="text-center">
+                        <button
+                          type="button"
+                          onClick={() => removeLine(line.id)}
+                          disabled={form.lines.length <= 1}
+                          className="app-btn app-btn-ghost app-btn-icon app-btn-sm"
+                          aria-label={`ลบรายการที่ ${idx + 1}`}
+                          style={{ color: form.lines.length <= 1 ? "#cbd5e1" : "#dc2626" }}
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-
-            <div
-              style={{
-                background: "#f8fafc",
-                padding: "1rem",
-                borderRadius: "0.5rem",
-                fontSize: "0.875rem",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <span>ฐานภาษี (ก่อน VAT):</span>
-                <span className="num">{formatTHB(totals.subtotal)}</span>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <span>ภาษีมูลค่าเพิ่ม 7%:</span>
-                <span className="num">{formatTHB(totals.vatAmount)}</span>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  borderTop: "1px solid #cbd5e1",
-                  paddingTop: "0.5rem",
-                  fontWeight: 700,
-                  fontSize: "1rem",
-                }}
-              >
-                <span>ยอดรวมสุทธิ:</span>
-                <span className="num">{formatTHB(totals.grandTotal)}</span>
-              </div>
-            </div>
+            <button type="button" onClick={addLine} className="app-btn app-btn-secondary app-btn-sm" style={{ marginTop: "0.75rem" }}>
+              + เพิ่มรายการ
+            </button>
           </div>
-        </div>
 
-        {/* Section 5: Notes */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">5. หมายเหตุ</h2>
-          </div>
-          <div className="app-form-group">
-            <label className="app-label">หมายเหตุ</label>
-            <textarea
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              rows={3}
-              className="app-textarea"
-              maxLength={1000}
-            />
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: "0.5rem",
-          }}
-        >
-          <Link href="/tax-invoices" className="app-btn app-btn-secondary">
-            ยกเลิก
-          </Link>
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="app-btn app-btn-primary"
-          >
-            {isLoading ? (
+          <DocFootGrid
+            left={
               <>
-                <span className="app-spinner" /> กำลังบันทึก...
+                <label className="docf-label" htmlFor="docf-notes">
+                  หมายเหตุ
+                </label>
+                <textarea
+                  id="docf-notes"
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  rows={4}
+                  className="app-textarea"
+                  maxLength={1000}
+                />
               </>
-            ) : reissueNumber ? (
-              `💾 บันทึกและออกใบ (เลขเดิม ${reissueNumber})`
-            ) : mode === "edit" ? (
-              "💾 บันทึกการแก้ไข"
-            ) : (
-              "💾 บันทึก draft"
-            )}
-          </button>
-        </div>
+            }
+            right={
+              <DocSummary
+                rows={[
+                  { key: "sum", label: "รวมเป็นเงิน", value: sumLines },
+                  {
+                    key: "disc",
+                    label: "ส่วนลดท้ายบิล",
+                    control: (
+                      <input
+                        type="number"
+                        value={form.discountAmount}
+                        onChange={(e) => setForm({ ...form, discountAmount: parseFloat(e.target.value) || 0 })}
+                        min={0}
+                        step={0.01}
+                        className="app-input num"
+                        aria-label="ส่วนลดท้ายบิล (บาท)"
+                      />
+                    ),
+                  },
+                  { key: "base", label: "มูลค่าที่คำนวณภาษี", value: totals.subtotal, tone: "muted" },
+                  { key: "vat", label: "ภาษีมูลค่าเพิ่ม 7%", value: totals.vatAmount },
+                ]}
+                grand={totals.grandTotal}
+              />
+            }
+          />
+        </DocFormSheet>
+
+        <DocFormBottomBar
+          closeHref={closeHref}
+          saveLabel={saveLabel}
+          saving={isLoading}
+          saveDisabled={!!customerWarning}
+        />
       </form>
     </div>
   );

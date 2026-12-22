@@ -219,7 +219,7 @@ export function TaxInvoicesClient() {
           disabledReason: issueBlocked,
           onSelect: () => handleIssue(r),
         },
-        { key: "edit", icon: "✏️", label: again ? "แก้ไขต่อ" : "แก้ไข", href: `/tax-invoices/${r.taxInvoiceId}/edit` },
+        { key: "edit", icon: "✏️", label: again ? "แก้ไขต่อ" : "แก้ไข", hint: "บันทึกแล้วออกเลขทันที", href: `/tax-invoices/${r.taxInvoiceId}/edit` },
         { key: "d", divider: true },
         again
           ? {

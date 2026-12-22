@@ -119,6 +119,7 @@ export function EditTaxInvoiceClient({
 
   const initial: InitialTaxInvoiceData = {
     taxInvoiceId: header.taxInvoiceId,
+    docNumber: header.docNumber,
     customerId: header.customerId,
     docDate: header.docDate,
     projectName: header.projectName,

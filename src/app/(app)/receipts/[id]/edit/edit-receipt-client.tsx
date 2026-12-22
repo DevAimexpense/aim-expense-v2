@@ -111,6 +111,7 @@ export function EditReceiptClient({ billingId }: { billingId: string }) {
 
   const initial: InitialBillingData = {
     billingId: header.billingId,
+    docNumber: header.receiptNumber || header.docNumber,
     customerId: header.customerId,
     docDate: header.docDate,
     dueDate: header.docDate,

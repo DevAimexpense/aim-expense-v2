@@ -2191,3 +2191,166 @@ a.doc-no:hover { color: #2563eb; text-decoration: underline; }
 .doc-list-toolbar { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.75rem; }
 .doc-list-summary { font-size: 0.8125rem; color: #64748b; margin-left: auto; }
 .doc-list-summary strong { color: #0f172a; font-variant-numeric: tabular-nums; }
+
+/* ===== Sales document form — FlowAccount-style layout (doc-form-layout.tsx) ===== */
+.docf-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+.docf-kind { font-size: 1rem; font-weight: 600; color: #334155; }
+.docf-number {
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: #1d4ed8;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  margin-top: 0.125rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.docf-number-hint { font-size: 0.875rem; color: #64748b; margin-top: 0.375rem; }
+.docf-topbar-actions { display: flex; gap: 0.5rem; }
+.docf-btn { min-width: 8.5rem; padding: 0.625rem 1.25rem; font-size: 0.9375rem; }
+.docf-btn-save { font-weight: 600; }
+
+.docf-sheet { padding: 0; overflow: hidden; }
+@media (min-width: 768px) { .docf-sheet { padding: 0; } }
+
+.docf-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  padding: 1.25rem;
+}
+@media (min-width: 900px) {
+  .docf-head { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3rem; padding: 1.5rem 1.75rem; }
+  .docf-head-left { max-width: 34rem; }
+}
+
+.docf-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.375rem; }
+.docf-label { display: block; font-size: 0.875rem; font-weight: 600; color: #1e293b; margin-bottom: 0.375rem; }
+.docf-field-head .docf-label { margin-bottom: 0; }
+.docf-required::after { content: " *"; color: #ef4444; }
+.docf-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: #2563eb;
+  cursor: pointer;
+  text-decoration: none;
+}
+.docf-link:hover { text-decoration: underline; }
+
+/* ช่องข้อมูลลูกค้าเรียงต่อกันเป็นกลุ่มเดียว */
+.docf-stack { border: 1px solid #cbd5e1; border-radius: 0.5rem; overflow: hidden; background: #fff; }
+.docf-stack-cell {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  color: #0f172a;
+  border-top: 1px solid #e2e8f0;
+  min-height: 2.25rem;
+}
+.docf-stack-cell:first-child { border-top: 0; }
+.docf-stack-address { min-height: 5.5rem; white-space: pre-line; line-height: 1.5; }
+.docf-stack-cell.is-empty { color: #94a3b8; }
+.docf-stack-key { color: #64748b; font-size: 0.8125rem; }
+.docf-warn {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.8125rem;
+}
+
+.docf-hero { margin-bottom: 1rem; }
+.docf-hero-label { font-size: 0.9375rem; font-weight: 600; color: #1e293b; }
+.docf-hero-amount {
+  font-size: 2.5rem;
+  font-weight: 600;
+  color: #2563eb;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.docf-meta-row {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+  margin-bottom: 0.625rem;
+}
+.docf-meta-label { font-size: 0.875rem; font-weight: 600; color: #1e293b; padding-top: 0.5rem; }
+@media (max-width: 480px) { .docf-meta-row { grid-template-columns: 5.25rem minmax(0, 1fr); gap: 0.5rem; } }
+.docf-meta-hint { font-size: 0.75rem; color: #64748b; margin-top: 0.25rem; }
+.docf-meta-static { padding: 0.5rem 0.75rem; border: 1px solid #e2e8f0; border-radius: 0.5rem; background: #f8fafc; font-size: 0.875rem; color: #0f172a; }
+
+.docf-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem 1.5rem;
+  padding: 1.25rem;
+  border-top: 1px solid #e2e8f0;
+}
+@media (min-width: 900px) {
+  .docf-options { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 1.25rem 1.75rem; }
+  .docf-option.is-wide { grid-column: 1 / -1; }
+}
+.docf-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.75rem; }
+.docf-option-label { font-size: 0.875rem; font-weight: 600; color: #1e293b; white-space: nowrap; }
+.docf-option.is-wide .docf-option-label { min-width: 0; }
+
+.docf-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  background: #2563eb;
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+@media (min-width: 900px) { .docf-section-title { padding: 0.75rem 1.75rem; } }
+
+.docf-lines { padding: 0.5rem 1.25rem 1.25rem; }
+@media (min-width: 900px) { .docf-lines { padding: 0.5rem 1.75rem 1.5rem; } }
+.docf-lines .app-table th { background: #fff; color: #334155; border-bottom: 1px solid #cbd5e1; padding: 0.625rem 0.5rem; }
+.docf-lines .app-table td { padding: 0.5rem; border-bottom: 1px solid #eef2f7; }
+
+.docf-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  padding: 1.25rem;
+  border-top: 1px solid #e2e8f0;
+  background: #fcfdfe;
+}
+@media (min-width: 900px) {
+  .docf-foot { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 3rem; padding: 1.5rem 1.75rem; }
+}
+.docf-summary { font-size: 0.9375rem; }
+.docf-sum-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.4375rem 0; }
+.docf-sum-label { color: #334155; }
+.docf-sum-value { font-variant-numeric: tabular-nums; color: #0f172a; text-align: right; white-space: nowrap; }
+.docf-sum-value.is-muted { color: #64748b; }
+.docf-sum-value.is-negative { color: #b91c1c; }
+.docf-sum-control { width: 9rem; }
+.docf-sum-control .app-input { text-align: right; }
+.docf-sum-grand {
+  margin-top: 0.375rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #cbd5e1;
+  font-weight: 700;
+  font-size: 1.0625rem;
+}
+.docf-sum-grand .docf-sum-value { color: #1d4ed8; }
+
+.docf-bottombar { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }

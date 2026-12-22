@@ -122,3 +122,16 @@ export function tiResetReasonFor(ti: Row, notes: Row[], billings: Row[]): string
   if (ti.Status !== "issued") return null;
   return tiResetBlockReason(ti, tiResetContext(ti, notes, billings));
 }
+
+/**
+ * NODRAFT-02: "บันทึกเอกสาร" (create + ออกเลข) ล้มเหลว → ต้องทำอะไรกับแถวที่เพิ่งสร้าง (อ่านสดจากชีตแล้ว)
+ * - issued + มีเลข → ออกเลขสำเร็จแล้ว (error มาทีหลัง) = ถือว่าสำเร็จ ห้ามลบ (เลขขาดช่วง)
+ * - ร่างไม่มีเลข → ลบทิ้ง (ไม่ทิ้งร่างค้าง)
+ * - อื่น ๆ / อ่านไม่ได้ → ไม่แตะ
+ */
+export function createIssueRollback(fresh: Record<string, string> | null | undefined): "issued" | "delete" | "keep" {
+  if (!fresh) return "keep";
+  if (fresh.Status === "issued" && (fresh.DocNumber || "").trim()) return "issued";
+  if ((fresh.Status || "draft") === "draft" && !(fresh.DocNumber || "").trim()) return "delete";
+  return "keep";
+}

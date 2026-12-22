@@ -52,7 +52,9 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 const snapshot = () => queue;
-const serverSnapshot = (): Req[] => [];
+// ต้องคืนค่าเดิมทุกครั้ง (React เตือน "getServerSnapshot should be cached" ถ้าสร้าง array ใหม่ทุกรอบ)
+const EMPTY: Req[] = [];
+const serverSnapshot = (): Req[] => EMPTY;
 
 export function AppDialogHost() {
   const items = useSyncExternalStore(subscribe, snapshot, serverSnapshot);

@@ -1,9 +1,9 @@
 // ===========================================
 // /tax-invoices/new — Server entry (plan-gated)
 //
-// Supports `?fromBilling=BIL-xxx` and `?fromQuotation=QT-xxx` for
-// convert-flows: server-side calls the appropriate convert procedure
-// and redirects to the new draft TI's detail page.
+// Supports `?fromBilling=BIL-xxx` and `?fromQuotation=QT-xxx`: the form is
+// prefilled from the source (taxInvoice.prefill) and "บันทึกเอกสาร" creates +
+// issues the TI at once (no drafts — Pim 2026-12-22).
 // ===========================================
 
 import { NewTaxInvoiceClient } from "./new-tax-invoice-client";
@@ -22,8 +22,7 @@ export default async function NewTaxInvoicePage({ searchParams }: PageProps) {
   await requireCompanyOrg();
   await requireFeature("revenueModule");
 
-  // Convert flow is delegated to the client (uses tRPC mutation +
-  // redirect via router.push). The server entry just gates auth/plan.
+  // Prefill is done client-side (tRPC query). The server entry just gates auth/plan.
   const fromBilling = searchParams?.fromBilling || null;
   const fromQuotation = searchParams?.fromQuotation || null;
 

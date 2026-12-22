@@ -846,7 +846,7 @@ export const billingRouter = router({
       if (existing.Status !== "draft") {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
-          message: `ส่งไม่ได้ — สถานะปัจจุบัน: ${existing.Status}`,
+          message: `เปลี่ยนเป็น "วางบิลแล้ว" ไม่ได้ — สถานะปัจจุบัน: ${existing.Status}`,
         });
       }
       await sheets.updateById(
@@ -865,7 +865,7 @@ export const billingRouter = router({
           action: "update",
           entityType: "billing",
           entityRef: input.billingId,
-          summary: `ส่งใบวางบิล ${existing.DocNumber}`,
+          summary: `วางบิลแล้ว ${existing.DocNumber}`,
         },
       });
       return { success: true };
@@ -1908,12 +1908,7 @@ export const billingRouter = router({
               message: "ใบวางบิลถูกยกเลิกแล้ว",
             });
           }
-          if (existing.Status === "draft") {
-            throw new TRPCError({
-              code: "PRECONDITION_FAILED",
-              message: "ต้องส่งใบวางบิลก่อนถึงจะบันทึกรับเงินได้",
-            });
-          }
+          // "รอวางบิล" (draft) รับเงินได้เลย — ไม่ต้องกดวางบิลก่อน (Pim 22/12/2569 · แบบ FlowAccount)
           if (existing.Status === "paid") {
             throw new TRPCError({
               code: "PRECONDITION_FAILED",

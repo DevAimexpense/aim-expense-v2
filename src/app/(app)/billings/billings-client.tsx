@@ -1,9 +1,15 @@
 "use client";
 
 
-import { appConfirm } from "@/components/ui/app-dialog";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { roundMoney } from "@/lib/money";
+import {
+  STATUS_LABEL,
+  billingDisplayStatus,
+  billingOutstanding,
+  statusLabelOf,
+  type BillingStatus as Status,
+} from "@/lib/billing-status";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
@@ -23,49 +29,6 @@ import {
 } from "@/components/documents/doc-list-kit";
 import { RecordBillingPaymentModal } from "./[id]/billing-payment-modal";
 
-type Status = "draft" | "sent" | "partial" | "paid" | "void";
-
-const STATUS_LABEL: Record<Status, string> = {
-  draft: "ร่าง",
-  sent: "ส่งแล้ว",
-  partial: "รับบางส่วน",
-  paid: "ชำระครบ",
-  void: "ยกเลิก",
-};
-
-const STATUS_COLOR: Record<Status, { bg: string; fg: string }> = {
-  draft: { bg: "#f1f5f9", fg: "#475569" },
-  sent: { bg: "#dbeafe", fg: "#1e40af" },
-  partial: { bg: "#fef3c7", fg: "#78350f" },
-  paid: { bg: "#dcfce7", fg: "#166534" },
-  void: { bg: "#1e293b", fg: "#e2e8f0" },
-};
-
-export function BillingStatusBadge({ status }: { status: Status }) {
-  const c = STATUS_COLOR[status];
-  return (
-    <span
-      style={{
-        display: "inline-block",
-        padding: "0.125rem 0.5rem",
-        borderRadius: "0.375rem",
-        fontSize: "0.75rem",
-        fontWeight: 600,
-        background: c.bg,
-        color: c.fg,
-      }}
-    >
-      {STATUS_LABEL[status]}
-    </span>
-  );
-}
-
-function isOverdue(dueDate: string, status: Status, balance: number): boolean {
-  if (status === "void" || status === "paid") return false;
-  if (balance <= 0) return false;
-  if (!dueDate) return false;
-  return dueDate < todayBangkok();
-}
 
 type BillingRow = {
   billingId: string;
@@ -93,20 +56,6 @@ type BillingRow = {
   linkedTaxInvoiceStatus: "" | "draft" | "issued";
 };
 
-function billingDisplayStatus(b: BillingRow): { label: string; tone: StatusTone } {
-  switch (b.status) {
-    case "draft":
-      return { label: "ร่าง", tone: "neutral" };
-    case "sent":
-      return isOverdue(b.dueDate, b.status, b.balance) ? { label: "เกินกำหนด", tone: "danger" } : { label: "รอรับเงิน", tone: "info" };
-    case "partial":
-      return isOverdue(b.dueDate, b.status, b.balance) ? { label: "รับบางส่วน · เกินกำหนด", tone: "danger" } : { label: "รับบางส่วน", tone: "warn" };
-    case "paid":
-      return { label: "ชำระครบ", tone: "success" };
-    default:
-      return { label: "ยกเลิก", tone: "muted" };
-  }
-}
 
 export function BillingsClient({ entityType = "company" }: { entityType?: string }) {
   const isPersonal = entityType === "personal";
@@ -161,14 +110,14 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
     if (id) utils.billing.getById.invalidate({ billingId: id });
   };
 
+  // เลือก "วางบิลแล้ว" จากเมนูสถานะ = ตั้งใจแล้ว ไม่ต้องถามยืนยันซ้ำ
   const handleSend = async (b: BillingRow) => {
-    if (!await appConfirm(`ส่งใบวางบิล ${b.docNumber}?`)) return;
     setError(null);
     setNotice(null);
     setBusyId(b.billingId);
     try {
       await sendMut.mutateAsync({ billingId: b.billingId });
-      setNotice(`ส่งใบวางบิล ${b.docNumber} แล้ว`);
+      setNotice(`${b.docNumber} → ${statusLabelOf("sent", isPersonal)}`);
       refresh(b.billingId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
@@ -199,9 +148,14 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
     const items: MenuAction[] = [];
     const canTi = canTaxInvoiceOf(b);
     if (b.status === "draft") {
-      items.push({ key: "send", icon: "✉️", label: "ส่งให้ลูกค้า", hint: "เปลี่ยนเป็นรอรับเงิน", onSelect: () => handleSend(b) });
+      items.push(
+        isPersonal
+          ? { key: "send", icon: "✉️", label: "ส่งให้ลูกค้า", hint: "เปลี่ยนเป็นรอรับเงิน", onSelect: () => handleSend(b) }
+          : { key: "send", icon: "✉️", label: "วางบิลแล้ว", hint: "ส่งใบวางบิลให้ลูกค้าแล้ว", onSelect: () => handleSend(b) },
+      );
     }
-    if ((b.status === "sent" || b.status === "partial") && b.balance > 0) {
+    // เก็บเงิน/ออกใบกำกับได้ตั้งแต่ "รอวางบิล" (ไม่ต้องกดวางบิลก่อน — แบบ FlowAccount)
+    if ((b.status === "draft" || b.status === "sent" || b.status === "partial") && b.balance > 0) {
       if (!canTi) {
         items.push({
           key: "pay",
@@ -241,7 +195,7 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
         items.push({ key: "receipt", icon: "🧾", label: "ออกใบเสร็จรับเงิน", hint: "ยืนยันวันที่ในหน้ารายละเอียด", href: `/billings/${b.billingId}` });
       }
     }
-    if (canTi && b.status !== "draft" && !b.linkedTaxInvoiceId) {
+    if (canTi && !b.linkedTaxInvoiceId && !items.some((i) => i.key === "pay")) {
       items.push({
         key: "ti",
         icon: "🧮",
@@ -308,9 +262,8 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
     if (allChecked) setSelected(new Set());
     else setSelected(new Set(rows.map((b) => b.billingId)));
   };
-  const outstanding = rows
-    .filter((b) => b.status === "sent" || b.status === "partial")
-    .reduce((sum, b) => sum + b.balance, 0);
+  // BILL-ST-02: ไม่นับใบที่เปิดบิลแล้ว (เก็บเงินที่ใบกำกับ) · บุคคลไม่นับร่าง (เหมือนเดิม)
+  const outstanding = billingOutstanding(rows, isPersonal);
 
   return (
     <div className="app-page">
@@ -363,8 +316,8 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
           aria-label="กรองสถานะ"
         >
           <option value="all">สถานะ: ทั้งหมด</option>
-          <option value="draft">{STATUS_LABEL.draft}</option>
-          <option value="sent">รอรับเงิน</option>
+          <option value="draft">{statusLabelOf("draft", isPersonal)}</option>
+          <option value="sent">{statusLabelOf("sent", isPersonal)}</option>
           <option value="partial">{STATUS_LABEL.partial}</option>
           <option value="paid">{STATUS_LABEL.paid}</option>
           <option value="void">{STATUS_LABEL.void}</option>
@@ -470,7 +423,7 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
               </thead>
               <tbody>
                 {paged.pageRows.map((b) => {
-                  const st = billingDisplayStatus(b);
+                  const st = billingDisplayStatus(b, isPersonal);
                   const isChecked = selected.has(b.billingId);
                   return (
                     <tr

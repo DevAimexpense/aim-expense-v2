@@ -3,17 +3,33 @@
 
 import { appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
 import {
-  VatModePicker,
   vatModeOf,
   vatFlagsOf,
 } from "@/components/shared/vat-mode-picker";
+import {
+  blockEnterSubmit,
+  DocCustomerBlock,
+  DocFootGrid,
+  DocFormBottomBar,
+  DocFormSheet,
+  DocFormTopBar,
+  DocHeadGrid,
+  DocMetaRow,
+  DocOption,
+  DocOptionsRow,
+  DocPriceTypeSelect,
+  DocSectionTitle,
+  DocSummary,
+  DocTotalHero,
+  type PriceType,
+} from "@/components/documents/doc-form-layout";
 
 // ===== Helpers =====
 
@@ -93,6 +109,8 @@ interface FormState {
 // Optional initial values — for /quotations/[id]/edit reuse
 export interface InitialQuotationData {
   quotationId: string;
+  /** เลขที่เอกสาร (มีตั้งแต่บันทึก) */
+  docNumber?: string;
   customerId: string;
   docDate: string;
   validUntil: string;
@@ -129,6 +147,7 @@ export function NewQuotationClient({ mode, initial }: Props) {
   const events = eventsQuery.data || [];
   const branches = branchesQuery.data || [];
 
+  const profileQuery = trpc.user.myProfile.useQuery(undefined, { enabled: mode === "create" });
   const createMut = trpc.quotation.create.useMutation();
   const updateMut = trpc.quotation.update.useMutation();
 
@@ -247,6 +266,7 @@ export function NewQuotationClient({ mode, initial }: Props) {
     return null;
   };
 
+  const submitLock = useRef(false);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -275,6 +295,9 @@ export function NewQuotationClient({ mode, initial }: Props) {
         notes: l.notes.trim() || undefined,
       })),
     };
+    // NODRAFT-01: กันกดซ้ำก่อน re-render (บันทึก = ได้เลขเอกสาร) — ปล่อยเมื่อ error เท่านั้น (สำเร็จ = เปลี่ยนหน้า)
+    if (submitLock.current) return;
+    submitLock.current = true;
     try {
       if (mode === "edit" && initial) {
         const res = await updateMut.mutateAsync({
@@ -294,157 +317,109 @@ export function NewQuotationClient({ mode, initial }: Props) {
         router.push(`/quotations/${result.quotationId}`);
       }
     } catch (e) {
+      submitLock.current = false;
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };
 
   const isLoading = createMut.isPending || updateMut.isPending;
 
+  const sumLines = round2(totals.lineTotals.reduce((x, y) => x + y, 0));
+  const closeHref = initial ? `/quotations/${initial.quotationId}` : "/quotations";
+  const saveLabel = "บันทึกเอกสาร";
+  // ราคาสินค้า (แบบ FlowAccount) ↔ โหมด VAT เดิม: none / exclusive / included
+  const priceType: PriceType = (() => {
+    const m = vatModeOf(form.isVat, form.vatIncluded);
+    return m === "included" ? "inclusive" : m;
+  })();
+
   return (
     <div className="app-page">
-      <div className="app-page-header">
-        <div>
-          <h1 className="app-page-title">
-            {mode === "edit" ? "✏️ แก้ไขใบเสนอราคา" : "📜 สร้างใบเสนอราคา"}
-          </h1>
-          <p className="app-page-subtitle">
-            กรอกข้อมูลลูกค้า + รายการ + เงื่อนไข แล้วบันทึกเป็น draft
-          </p>
-        </div>
-        <Link href="/quotations" className="app-btn app-btn-secondary">
-          ← กลับ
-        </Link>
-      </div>
+      <form onSubmit={handleSubmit} onKeyDown={blockEnterSubmit}>
+        <DocFormTopBar
+          icon="📝"
+          title={mode === "edit" ? "แก้ไขใบเสนอราคา" : "สร้างใบเสนอราคา"}
+          docNumber={initial?.docNumber}
+          numberHint="ระบบออกเลขให้อัตโนมัติเมื่อกดบันทึก"
+          closeHref={closeHref}
+          saveLabel={saveLabel}
+          saving={isLoading}
+        />
 
-      {error && <div className="app-error-msg">{error}</div>}
+        {error && <div className="app-error-msg">{error}</div>}
 
-      <form onSubmit={handleSubmit}>
-        {/* Section 1: Customer */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">1. ลูกค้า</h2>
-          </div>
-
-          <div className="app-form-group">
-            <label className="app-label app-label-required">เลือกลูกค้า</label>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <select
+        <DocFormSheet>
+          <DocHeadGrid
+            left={
+              <DocCustomerBlock
+                customers={customers}
                 value={form.customerId}
-                onChange={(e) =>
-                  setForm({ ...form, customerId: e.target.value })
+                onChange={(id) => setForm({ ...form, customerId: id })}
+                addressOf={(c) => c.address || ""}
+                onAddNew={() => setShowCustomerModal(true)}
+                extra={
+                  selectedCustomer?.paymentTerms ? (
+                    <div className="docf-meta-hint" style={{ marginTop: "0.5rem" }}>
+                      เครดิต: {selectedCustomer.paymentTerms}
+                    </div>
+                  ) : undefined
                 }
-                className="app-select"
-                style={{ flex: 1 }}
-              >
-                <option value="">— เลือกลูกค้า —</option>
-                {customers.map((c) => (
-                  <option key={c.customerId} value={c.customerId}>
-                    {c.customerName}
-                    {c.taxId ? ` (${c.taxId})` : ""}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => setShowCustomerModal(true)}
-                className="app-btn app-btn-secondary"
-              >
-                + เพิ่มลูกค้าใหม่
-              </button>
-            </div>
-          </div>
+              />
+            }
+            right={
+              <>
+                <DocTotalHero amount={totals.grandTotal} />
+                <DocMetaRow label="วันที่" required>
+                  <DateInput
+                    value={form.docDate}
+                    onChange={(v) => setForm({ ...form, docDate: v })}
+                    className="app-input"
+                  />
+                </DocMetaRow>
+                <DocMetaRow label="ใช้ได้ถึง" required>
+                  <DateInput
+                    value={form.validUntil}
+                    onChange={(v) => setForm({ ...form, validUntil: v })}
+                    className="app-input"
+                  />
+                </DocMetaRow>
+                {mode === "create" && branches.length > 0 && (
+                  <DocMetaRow label="สาขาที่ออก" htmlFor="docf-branch">
+                    <select
+                      id="docf-branch"
+                      value={form.branchId}
+                      onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+                      className="app-select"
+                    >
+                      <option value="">สำนักงานใหญ่</option>
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          สาขา {b.branchNumber} — {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </DocMetaRow>
+                )}
+                {mode === "create" && (
+                  <DocMetaRow
+                    label="ผู้จัดทำ"
+                    hint={
+                      <Link href="/account/profile" target="_blank" className="docf-link">
+                        เปลี่ยนชื่อบนเอกสาร ↗
+                      </Link>
+                    }
+                  >
+                    <div className="docf-meta-static">{profileQuery.data?.effectiveDocumentName || "—"}</div>
+                  </DocMetaRow>
+                )}
+              </>
+            }
+          />
 
-          {mode === "create" && branches.length > 0 && (
-            <div className="app-form-group">
-              <label className="app-label">สาขาที่ออกเอกสาร</label>
+          <DocOptionsRow>
+            <DocOption label="โปรเจกต์" htmlFor="docf-event">
               <select
-                value={form.branchId}
-                onChange={(e) =>
-                  setForm({ ...form, branchId: e.target.value })
-                }
-                className="app-select"
-              >
-                <option value="">สำนักงานใหญ่</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    สาขา {b.branchNumber} — {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {selectedCustomer && (
-            <div
-              style={{
-                marginTop: "0.5rem",
-                padding: "0.75rem",
-                background: "#f8fafc",
-                borderRadius: "0.5rem",
-                fontSize: "0.8125rem",
-              }}
-            >
-              <div>
-                <strong>เลขผู้เสียภาษี:</strong>{" "}
-                {selectedCustomer.taxId || "-"}{" "}
-                {selectedCustomer.branchType === "Branch"
-                  ? `(สาขา ${selectedCustomer.branchNumber})`
-                  : "(สำนักงานใหญ่)"}
-              </div>
-              {selectedCustomer.address && (
-                <div>
-                  <strong>ที่อยู่:</strong> {selectedCustomer.address}
-                </div>
-              )}
-              <div>
-                <strong>เครดิต:</strong> {selectedCustomer.paymentTerms}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Section 2: Document info */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">2. ข้อมูลเอกสาร</h2>
-          </div>
-          <div className="app-form-grid cols-2">
-            <div className="app-form-group">
-              <label className="app-label app-label-required">วันที่ออก</label>
-              <DateInput
-                value={form.docDate}
-                onChange={(v) => setForm({ ...form, docDate: v })}
-                className="app-input"
-              />
-            </div>
-            <div className="app-form-group">
-              <label className="app-label app-label-required">ใช้ได้ถึง</label>
-              <DateInput
-                value={form.validUntil}
-                onChange={(v) =>
-                  setForm({ ...form, validUntil: v })
-                }
-                className="app-input"
-              />
-            </div>
-          </div>
-          <div className="app-form-grid cols-2">
-            <div className="app-form-group">
-              <label className="app-label">ชื่อโครงการ / งาน</label>
-              <input
-                type="text"
-                value={form.projectName}
-                onChange={(e) =>
-                  setForm({ ...form, projectName: e.target.value })
-                }
-                placeholder="ระบุชื่อโครงการ (ลูกค้าใช้)"
-                className="app-input"
-                maxLength={200}
-              />
-            </div>
-            <div className="app-form-group">
-              <label className="app-label">โปรเจกต์ภายใน (optional)</label>
-              <select
+                id="docf-event"
                 value={form.eventId}
                 onChange={(e) => setForm({ ...form, eventId: e.target.value })}
                 className="app-select"
@@ -456,260 +431,181 @@ export function NewQuotationClient({ mode, initial }: Props) {
                   </option>
                 ))}
               </select>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 3: Lines */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">3. รายการ</h2>
-          </div>
-
-          <div style={{ overflowX: "auto" }}>
-            <table className="app-table" style={{ minWidth: "720px" }}>
-              <thead>
-                <tr>
-                  <th style={{ width: "40px" }}>#</th>
-                  <th>รายละเอียด</th>
-                  <th style={{ width: "90px" }}>จำนวน</th>
-                  <th style={{ width: "120px" }}>ราคา/หน่วย</th>
-                  <th style={{ width: "80px" }}>ส่วนลด %</th>
-                  <th style={{ width: "120px" }} className="text-right">
-                    ยอดรวม
-                  </th>
-                  <th style={{ width: "40px" }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {form.lines.map((line, idx) => (
-                  <tr key={line.id}>
-                    <td className="text-center">{idx + 1}</td>
-                    <td>
-                      <input
-                        type="text"
-                        value={line.description}
-                        onChange={(e) =>
-                          updateLine(line.id, { description: e.target.value })
-                        }
-                        className="app-input"
-                        placeholder="เช่น ค่าออกแบบโลโก้"
-                        maxLength={500}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={line.quantity}
-                        onChange={(e) =>
-                          updateLine(line.id, {
-                            quantity: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        min={0}
-                        step={0.01}
-                        className="app-input num"
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={line.unitPrice}
-                        onChange={(e) =>
-                          updateLine(line.id, {
-                            unitPrice: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        min={0}
-                        step={0.01}
-                        className="app-input num"
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        value={line.discountPercent}
-                        onChange={(e) =>
-                          updateLine(line.id, {
-                            discountPercent: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        min={0}
-                        max={100}
-                        step={0.5}
-                        className="app-input num"
-                      />
-                    </td>
-                    <td className="text-right num">
-                      {formatTHB(totals.lineTotals[idx] || 0)}
-                    </td>
-                    <td className="text-center">
-                      <button
-                        type="button"
-                        onClick={() => removeLine(line.id)}
-                        disabled={form.lines.length <= 1}
-                        className="app-btn app-btn-ghost app-btn-icon app-btn-sm"
-                        style={{
-                          color:
-                            form.lines.length <= 1 ? "#cbd5e1" : "#dc2626",
-                        }}
-                        title="ลบ"
-                      >
-                        ✕
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <button
-            type="button"
-            onClick={addLine}
-            className="app-btn app-btn-secondary app-btn-sm"
-            style={{ marginTop: "0.75rem" }}
-          >
-            + เพิ่มรายการ
-          </button>
-        </div>
-
-        {/* Section 4: Totals + VAT */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">4. ยอดรวม</h2>
-          </div>
-          <div className="app-form-grid cols-2">
-            <div>
-              <VatModePicker
-                value={vatModeOf(form.isVat, form.vatIncluded)}
-                onChange={(m) => {
+            </DocOption>
+            <DocOption label="ชื่องาน" htmlFor="docf-project">
+              <input
+                id="docf-project"
+                type="text"
+                value={form.projectName}
+                onChange={(e) => setForm({ ...form, projectName: e.target.value })}
+                placeholder="ชื่อโครงการ (ลูกค้าใช้)"
+                className="app-input"
+                maxLength={200}
+              />
+            </DocOption>
+            <DocOption label="ราคาสินค้า">
+              <DocPriceTypeSelect
+                value={priceType}
+                allowNone
+                onChange={(v) => {
                   setVatTouched(true);
-                  setForm({ ...form, ...vatFlagsOf(m) });
+                  setForm({ ...form, ...vatFlagsOf(v === "inclusive" ? "included" : v) });
                 }}
               />
-              <div className="app-form-group">
-                <label className="app-label">ส่วนลดท้ายบิล (บาท)</label>
-                <input
-                  type="number"
-                  value={form.discountAmount}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      discountAmount: parseFloat(e.target.value) || 0,
-                    })
-                  }
-                  min={0}
-                  step={0.01}
-                  className="app-input num"
-                />
-              </div>
-            </div>
+            </DocOption>
+          </DocOptionsRow>
 
-            <div
-              style={{
-                background: "#f8fafc",
-                padding: "1rem",
-                borderRadius: "0.5rem",
-                fontSize: "0.875rem",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                <span>{form.isVat ? "ราคา (ก่อน VAT):" : "ยอดรวม:"}</span>
-                <span className="num">{formatTHB(totals.subtotal)}</span>
-              </div>
-              {form.isVat && (
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    marginBottom: "0.5rem",
-                  }}
-                >
-                  <span>VAT 7%:</span>
-                  <span className="num">{formatTHB(totals.vatAmount)}</span>
-                </div>
-              )}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  borderTop: "1px solid #cbd5e1",
-                  paddingTop: "0.5rem",
-                  fontWeight: 700,
-                  fontSize: "1rem",
-                }}
-              >
-                <span>ยอดรวมสุทธิ:</span>
-                <span className="num">{formatTHB(totals.grandTotal)}</span>
-              </div>
+          <DocSectionTitle>รายการสินค้า / บริการ</DocSectionTitle>
+          <div className="docf-lines">
+            <div style={{ overflowX: "auto" }}>
+              <table className="app-table" style={{ minWidth: "720px" }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: "40px" }}>#</th>
+                    <th>รายละเอียด</th>
+                    <th style={{ width: "90px" }}>จำนวน</th>
+                    <th style={{ width: "130px" }}>ราคา/หน่วย</th>
+                    <th style={{ width: "90px" }}>ส่วนลด %</th>
+                    <th style={{ width: "130px" }} className="text-right">
+                      มูลค่า
+                    </th>
+                    <th style={{ width: "40px" }}></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {form.lines.map((line, idx) => (
+                    <tr key={line.id}>
+                      <td className="text-center">{idx + 1}</td>
+                      <td>
+                        <input
+                          type="text"
+                          value={line.description}
+                          onChange={(e) => updateLine(line.id, { description: e.target.value })}
+                          className="app-input"
+                          placeholder="เช่น ค่าออกแบบโลโก้"
+                          maxLength={500}
+                          aria-label={`รายละเอียดรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          value={line.quantity}
+                          onChange={(e) => updateLine(line.id, { quantity: parseFloat(e.target.value) || 0 })}
+                          min={0}
+                          step={0.01}
+                          className="app-input num"
+                          aria-label={`จำนวนรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          value={line.unitPrice}
+                          onChange={(e) => updateLine(line.id, { unitPrice: parseFloat(e.target.value) || 0 })}
+                          min={0}
+                          step={0.01}
+                          className="app-input num"
+                          aria-label={`ราคาต่อหน่วยรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          value={line.discountPercent}
+                          onChange={(e) => updateLine(line.id, { discountPercent: parseFloat(e.target.value) || 0 })}
+                          min={0}
+                          max={100}
+                          step={0.5}
+                          className="app-input num"
+                          aria-label={`ส่วนลดรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td className="text-right num">{formatTHB(totals.lineTotals[idx] || 0)}</td>
+                      <td className="text-center">
+                        <button
+                          type="button"
+                          onClick={() => removeLine(line.id)}
+                          disabled={form.lines.length <= 1}
+                          className="app-btn app-btn-ghost app-btn-icon app-btn-sm"
+                          style={{ color: form.lines.length <= 1 ? "#cbd5e1" : "#dc2626" }}
+                          title="ลบ"
+                          aria-label={`ลบรายการที่ ${idx + 1}`}
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+            <button type="button" onClick={addLine} className="app-btn app-btn-secondary app-btn-sm" style={{ marginTop: "0.75rem" }}>
+              + เพิ่มรายการ
+            </button>
           </div>
-        </div>
 
-        {/* Section 5: Notes + Terms */}
-        <div className="app-card" style={{ marginBottom: "1rem" }}>
-          <div className="app-card-header">
-            <h2 className="app-card-title">5. หมายเหตุ + เงื่อนไข</h2>
-          </div>
-          <div className="app-form-grid cols-2">
-            <div className="app-form-group">
-              <label className="app-label">หมายเหตุ</label>
-              <textarea
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                rows={4}
-                className="app-textarea"
-                maxLength={1000}
-              />
-            </div>
-            <div className="app-form-group">
-              <label className="app-label">เงื่อนไขการชำระ / ส่งมอบ</label>
-              <textarea
-                value={form.terms}
-                onChange={(e) => setForm({ ...form, terms: e.target.value })}
-                rows={4}
-                className="app-textarea"
-                placeholder="เช่น ชำระเงินมัดจำ 50% ก่อนเริ่มงาน"
-                maxLength={1000}
-              />
-            </div>
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: "0.5rem",
-          }}
-        >
-          <Link href="/quotations" className="app-btn app-btn-secondary">
-            ยกเลิก
-          </Link>
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="app-btn app-btn-primary"
-          >
-            {isLoading ? (
+          <DocFootGrid
+            left={
               <>
-                <span className="app-spinner" />
-                กำลังบันทึก...
+                <label className="docf-label" htmlFor="docf-notes">
+                  หมายเหตุ
+                </label>
+                <textarea
+                  id="docf-notes"
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  rows={3}
+                  className="app-textarea"
+                  maxLength={1000}
+                />
+                <label className="docf-label" htmlFor="docf-terms" style={{ marginTop: "0.75rem" }}>
+                  เงื่อนไขการชำระ / ส่งมอบ
+                </label>
+                <textarea
+                  id="docf-terms"
+                  value={form.terms}
+                  onChange={(e) => setForm({ ...form, terms: e.target.value })}
+                  rows={3}
+                  className="app-textarea"
+                  placeholder="เช่น ชำระเงินมัดจำ 50% ก่อนเริ่มงาน"
+                  maxLength={1000}
+                />
               </>
-            ) : mode === "edit" ? (
-              "💾 บันทึกการแก้ไข"
-            ) : (
-              "💾 บันทึก draft"
-            )}
-          </button>
-        </div>
+            }
+            right={
+              <DocSummary
+                rows={[
+                  { key: "sum", label: "รวมเป็นเงิน", value: sumLines },
+                  {
+                    key: "disc",
+                    label: "ส่วนลดท้ายบิล",
+                    control: (
+                      <input
+                        type="number"
+                        value={form.discountAmount}
+                        onChange={(e) => setForm({ ...form, discountAmount: parseFloat(e.target.value) || 0 })}
+                        min={0}
+                        step={0.01}
+                        className="app-input num"
+                        aria-label="ส่วนลดท้ายบิล (บาท)"
+                      />
+                    ),
+                  },
+                  ...(form.isVat
+                    ? [
+                        { key: "base", label: "มูลค่าที่คำนวณภาษี", value: totals.subtotal, tone: "muted" as const },
+                        { key: "vat", label: "ภาษีมูลค่าเพิ่ม 7%", value: totals.vatAmount },
+                      ]
+                    : []),
+                ]}
+                grand={totals.grandTotal}
+              />
+            }
+          />
+        </DocFormSheet>
+
+        <DocFormBottomBar closeHref={closeHref} saveLabel={saveLabel} saving={isLoading} />
       </form>
 
       {showCustomerModal && (

@@ -59,6 +59,7 @@ export function EditQuotationClient({
   const { header, lines } = detail.data;
   const initial: InitialQuotationData = {
     quotationId: header.quotationId,
+    docNumber: header.docNumber,
     customerId: header.customerId,
     docDate: header.docDate,
     validUntil: header.validUntil,
