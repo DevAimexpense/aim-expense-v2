@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { PERMISSION_LABELS } from "@/types/permissions";
@@ -165,9 +167,11 @@ function InvitationRow({
       ? `${window.location.origin}/invite/${invitation.token}`
       : "";
 
+  const [copied, setCopied] = useState(false);
   const copyLink = async () => {
     await navigator.clipboard.writeText(link);
-    alert("คัดลอก link แล้ว — วางใน LINE chat/group ให้ผู้ได้รับเชิญ");
+    setCopied(true); // DLG-01: แสดง "คัดลอกแล้ว" ที่ปุ่ม — ไม่เด้งหน้าต่าง
+    setTimeout(() => setCopied(false), 2500);
   };
 
   const scopeText =
@@ -197,11 +201,11 @@ function InvitationRow({
       <td className="text-right">
         <div style={{ display: "flex", gap: "0.25rem", justifyContent: "flex-end" }}>
           <button onClick={copyLink} className="app-btn app-btn-secondary app-btn-sm">
-            📋 Copy Link
+            {copied ? "✓ คัดลอกแล้ว" : "📋 Copy Link"}
           </button>
           <button
             onClick={async () => {
-              if (!confirm("ยกเลิกคำเชิญนี้?")) return;
+              if (!await appConfirm("ยกเลิกคำเชิญนี้?")) return;
               await cancelMut.mutateAsync({ invitationId: invitation.invitationId });
               onChange();
             }}
@@ -310,12 +314,12 @@ function MemberRow({
             </button>
             <button
               onClick={async () => {
-                if (!confirm(`ลบ ${member.displayName} ออกจากองค์กร?`)) return;
+                if (!await appConfirm(`ลบ ${member.displayName} ออกจากองค์กร?`)) return;
                 try {
                   await removeMut.mutateAsync({ memberId: member.memberId });
                   onChange();
                 } catch (e) {
-                  alert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+                  void appAlert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
                 }
               }}
               className="app-btn app-btn-ghost app-btn-sm"
@@ -340,7 +344,7 @@ function MemberRow({
                   setEditing(false);
                   onChange();
                 } catch (e) {
-                  alert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+                  void appAlert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
                 }
               }}
               onCancel={() => setEditing(false)}
@@ -524,10 +528,12 @@ function InviteModal({
     }
   };
 
+  const [copied, setCopied] = useState(false);
   const copyLink = async () => {
     if (!invitedLink) return;
     await navigator.clipboard.writeText(invitedLink);
-    alert("คัดลอก link แล้ว — วางใน LINE chat/group");
+    setCopied(true); // DLG-01: แสดง "คัดลอกแล้ว" ที่ปุ่ม — ไม่เด้งหน้าต่าง
+    setTimeout(() => setCopied(false), 2500);
   };
 
   return (
@@ -632,7 +638,7 @@ function InviteModal({
                   onClick={(e) => (e.target as HTMLInputElement).select()}
                 />
                 <button onClick={copyLink} className="app-btn app-btn-primary">
-                  📋 Copy
+                  {copied ? "✓ คัดลอกแล้ว" : "📋 Copy"}
                 </button>
               </div>
               <p className="app-hint">วาง link นี้ใน LINE chat/group ให้ผู้ได้รับเชิญคลิก</p>

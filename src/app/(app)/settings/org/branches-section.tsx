@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 // ===========================================
 // Org settings → จัดการสาขา (additional branches of the same business)
 // ===========================================
@@ -220,7 +222,7 @@ function BranchModal({
 
   const handleDelete = async () => {
     if (!isEdit) return;
-    if (!confirm(`ลบสาขา ${branch.name} ใช่หรือไม่?`)) return;
+    if (!await appConfirm(`ลบสาขา ${branch.name} ใช่หรือไม่?`)) return;
     setError(null);
     try {
       await deleteMut.mutateAsync({ id: branch.id });

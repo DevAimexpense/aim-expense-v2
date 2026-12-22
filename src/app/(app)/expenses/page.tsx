@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { PaymentModal } from "../payments/payment-modal";
@@ -442,7 +444,7 @@ export default function ExpensesPage() {
                                 ? ""
                                 : "\n\nรายการนี้อนุมัติ/จ่ายแล้ว — ลบแล้วจะหายจากรายงานและภาษีหัก ณ ที่จ่าย (ไฟล์ใน Google Drive ไม่ถูกลบ)";
                             if (
-                              !window.confirm(
+                              !await appConfirm(
                                 `ลบรายการ "${p.description || "-"}" ยอด ${p.gttlAmount.toLocaleString("th-TH")} บาท ?${warn}`
                               )
                             )
@@ -451,7 +453,7 @@ export default function ExpensesPage() {
                               await deleteMut.mutateAsync({ paymentId: p.paymentId });
                               refreshAll();
                             } catch (e) {
-                              window.alert(e instanceof Error ? e.message : "ลบไม่สำเร็จ");
+                              void appAlert(e instanceof Error ? e.message : "ลบไม่สำเร็จ");
                             }
                           }}
                         >

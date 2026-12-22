@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appPrompt } from "@/components/ui/app-dialog";
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { formatDate } from "@/lib/utils/date";
@@ -377,8 +379,8 @@ export default function PaymentsPage() {
                                   className="app-btn app-btn-ghost app-btn-sm"
                                   style={{ color: "#dc2626" }}
                                   disabled={cancelMutation.isPending}
-                                  onClick={() => {
-                                    const reason = window.prompt(
+                                  onClick={async () => {
+                                    const reason = await appPrompt(
                                       "ยืนยันยกเลิกรายการนี้?\nรายการที่ยกเลิกจะไม่ถูกนับเป็นค่าใช้จ่าย\n\n(ใส่เหตุผลได้ หรือเว้นว่าง)"
                                     );
                                     if (reason === null) return; // กด Cancel = ไม่ทำ

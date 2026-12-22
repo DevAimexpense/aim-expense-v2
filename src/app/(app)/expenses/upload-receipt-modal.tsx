@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
@@ -357,7 +359,7 @@ export function UploadReceiptModal({ events, payees, onClose, onSuccess, attachT
           documentType: form.documentType || undefined,
           nonDeductibleVat: form.documentType === "tax_invoice" ? form.nonDeductibleVat : undefined, // PUR-03
         });
-        if (recorded.duplicateWarning) alert(recorded.duplicateWarning); // PUR-06
+        if (recorded.duplicateWarning) void appAlert(recorded.duplicateWarning); // PUR-06
       } else {
         // Create mode: new payment — บันทึกค่าใช้จ่าย (จ่ายแล้ว มีใบเสร็จ) → ข้ามอนุมัติ
         const result = await createPaymentMut.mutateAsync({
@@ -374,11 +376,14 @@ export function UploadReceiptModal({ events, payees, onClose, onSuccess, attachT
           ...taxFields,
         });
         paymentId = result.paymentId;
-        if (result.duplicateWarning) alert(result.duplicateWarning); // PUR-06
-        // CTRL-04b: ผู้บันทึกไม่มีสิทธิ์อนุมัติ → รายการรออนุมัติก่อน (อนุมัติแล้วเป็น "จ่ายแล้ว" ตามวันที่บันทึก)
-        if (result.pendingApproval) {
-          alert("บันทึกแล้ว — รายการนี้รออนุมัติ (คุณไม่มีสิทธิ์อนุมัติ) เมื่อผู้อนุมัติกดอนุมัติ จะเป็น \"จ่ายแล้ว\" ตามวันที่ที่บันทึกไว้");
-        }
+        // PUR-06 + CTRL-04b (ผู้บันทึกไม่มีสิทธิ์อนุมัติ → รออนุมัติ) — DLG-01: รวมเป็นหน้าต่างเดียว ไม่เด้งซ้อน
+        const notes = [
+          result.duplicateWarning,
+          result.pendingApproval
+            ? "บันทึกแล้ว — รายการนี้รออนุมัติ (คุณไม่มีสิทธิ์อนุมัติ) เมื่อผู้อนุมัติกดอนุมัติ จะเป็น \"จ่ายแล้ว\" ตามวันที่ที่บันทึกไว้"
+            : "",
+        ].filter(Boolean);
+        if (notes.length > 0) void appAlert(notes.join("\n\n"));
       }
 
       // Upload receipt file (create mode only — attach mode already handled above)

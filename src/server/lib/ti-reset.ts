@@ -60,7 +60,7 @@ export function tiResetBlockReason(
     return `ใบ ${ti.DocNumber} มีใบลด/เพิ่มหนี้ ${ctx.activeNotes.join(", ")} อ้างอยู่ — ยกเลิกใบเหล่านั้นก่อน`;
   }
   if (ctx.pairedReceiptNo) {
-    return `ใบ ${ti.DocNumber} เป็นใบกำกับคู่ของใบเสร็จ ${ctx.pairedReceiptNo} — แก้ที่เมนูใบเสร็จรับเงิน`;
+    return `ใบ ${ti.DocNumber} เป็นใบกำกับคู่ของใบเสร็จ ${ctx.pairedReceiptNo} — กด "รีเซ็ตเพื่อแก้ไข" ที่เมนูใบเสร็จรับเงิน (ออกใหม่ทั้งคู่ด้วยเลขเดิม)`;
   }
   // TR-02: รับเงิน/ออกใบเสร็จที่ใบวางบิลแล้ว → แก้ยอดใบกำกับแล้วจะไม่ตรงกับใบเสร็จที่ลูกค้าถืออยู่
   const src = ctx.sourceDocNumber ? `ใบวางบิล ${ctx.sourceDocNumber}` : "ใบวางบิลต้นทาง";

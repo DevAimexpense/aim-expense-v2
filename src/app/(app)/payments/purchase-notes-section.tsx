@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appPrompt, appAlert } from "@/components/ui/app-dialog";
 // ===========================================
 // PUR-11: ใบลด/เพิ่มหนี้ที่ได้รับจากผู้ขาย — แสดง/บันทึก/ยกเลิก ในรายละเอียดรายการจ่ายที่จ่ายแล้ว
 // ภาษีซื้อปรับในเดือนที่ได้รับใบ (ม.82/10) · รายการเดิมไม่เปลี่ยน
@@ -97,7 +99,7 @@ export function PurchaseNotesSection({ paymentId, description, ttlAmount, vatAmo
         fileUrl = d.fileUrl || "";
       }
       const r = await createMut.mutateAsync({ ...payload, fileUrl: fileUrl || undefined });
-      if (r.warning) alert(r.warning);
+      if (r.warning) void appAlert(r.warning);
       setForm({ ...EMPTY, receivedDate: todayBangkok() });
       setFile(null);
       setOpen(false);
@@ -110,13 +112,13 @@ export function PurchaseNotesSection({ paymentId, description, ttlAmount, vatAmo
   };
 
   const voidNote = async (noteId: string, docNo: string) => {
-    const reason = window.prompt(`เหตุผลที่ยกเลิกใบ ${docNo}`);
+    const reason = await appPrompt(`เหตุผลที่ยกเลิกใบ ${docNo}`);
     if (!reason || reason.trim().length < 3) return;
     try {
       await voidMut.mutateAsync({ noteId, reason: reason.trim() });
       reload();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "ยกเลิกไม่สำเร็จ");
+      void appAlert(e instanceof Error ? e.message : "ยกเลิกไม่สำเร็จ");
     }
   };
 

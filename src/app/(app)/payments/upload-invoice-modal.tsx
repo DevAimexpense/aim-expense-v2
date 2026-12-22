@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
@@ -455,7 +457,7 @@ export function UploadInvoiceModal({
           vatAmount: form.hasVat && vatFromInvoice != null ? vatFromInvoice : undefined,
         });
         firstPaymentId = result.paymentId;
-        if (result.duplicateWarning) alert(result.duplicateWarning); // PUR-06
+        if (result.duplicateWarning) void appAlert(result.duplicateWarning); // PUR-06
       } else {
         // Multi-line: create 1 payment per line item
         // PUR-02c: กรอก "VAT รวมตามใบ" → กระจายตามสัดส่วนไปยังรายการที่มี VAT (ไม่ใช้ ÷1.07 ซึ่งผิดเมื่อมีของยกเว้น VAT ปน)
@@ -482,7 +484,7 @@ export function UploadInvoiceModal({
           });
           createdIds.push(result.paymentId);
           if (i === 0) firstPaymentId = result.paymentId;
-          if (i === 0 && result.duplicateWarning) alert(result.duplicateWarning); // PUR-06 (เลขใบเดียวกันทุกบรรทัด — เตือนครั้งเดียว)
+          if (i === 0 && result.duplicateWarning) void appAlert(result.duplicateWarning); // PUR-06 (เลขใบเดียวกันทุกบรรทัด — เตือนครั้งเดียว)
         }
       }
 

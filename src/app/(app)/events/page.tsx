@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import SearchableSelect, { type SearchableSelectOption } from "@/components/searchable-select";
@@ -322,7 +324,7 @@ function EventModal({
 
   const handleDelete = async () => {
     if (!isEdit) return;
-    if (!confirm(`ลบโปรเจกต์ "${event.eventName}" ใช่หรือไม่?`)) return;
+    if (!await appConfirm(`ลบโปรเจกต์ "${event.eventName}" ใช่หรือไม่?`)) return;
     setError(null);
     try {
       await deleteMut.mutateAsync({ eventId: event.eventId });
@@ -516,7 +518,7 @@ function AssignmentModal({
   };
 
   const handleRemove = async (assignmentId: string, displayName: string) => {
-    if (!confirm(`ถอน "${displayName}" ออกจากโปรเจกต์นี้?`)) return;
+    if (!await appConfirm(`ถอน "${displayName}" ออกจากโปรเจกต์นี้?`)) return;
     setError(null);
     try {
       await removeMut.mutateAsync({ assignmentId });

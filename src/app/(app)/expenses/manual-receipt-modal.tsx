@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
@@ -345,11 +347,14 @@ export function ManualReceiptModal({ events, payees, onClose, onSuccess, attachT
         });
         paymentId = result.paymentId;
         console.log("[manual-save] created paymentId=", paymentId);
-        if (result.duplicateWarning) alert(result.duplicateWarning); // PUR-06
-        // CTRL-04b: ผู้บันทึกไม่มีสิทธิ์อนุมัติ → รายการรออนุมัติก่อน (อนุมัติแล้วเป็น "จ่ายแล้ว" ตามวันที่บันทึก)
-        if (result.pendingApproval) {
-          alert("บันทึกแล้ว — รายการนี้รออนุมัติ (คุณไม่มีสิทธิ์อนุมัติ) เมื่อผู้อนุมัติกดอนุมัติ จะเป็น \"จ่ายแล้ว\" ตามวันที่ที่บันทึกไว้");
-        }
+        // PUR-06 + CTRL-04b (ผู้บันทึกไม่มีสิทธิ์อนุมัติ → รออนุมัติ) — DLG-01: รวมเป็นหน้าต่างเดียว ไม่เด้งซ้อน
+        const notes = [
+          result.duplicateWarning,
+          result.pendingApproval
+            ? "บันทึกแล้ว — รายการนี้รออนุมัติ (คุณไม่มีสิทธิ์อนุมัติ) เมื่อผู้อนุมัติกดอนุมัติ จะเป็น \"จ่ายแล้ว\" ตามวันที่ที่บันทึกไว้"
+            : "",
+        ].filter(Boolean);
+        if (notes.length > 0) void appAlert(notes.join("\n\n"));
       }
       // Upload ID card file ไป Google Drive (create mode)
       if (!isAttachMode && idCardFile && paymentId) {

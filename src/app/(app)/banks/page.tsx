@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 
@@ -142,12 +144,12 @@ function DeleteButton({
   const deleteMut = trpc.bank.delete.useMutation();
 
   const handleDelete = async () => {
-    if (!confirm(`ลบธนาคาร "${bankName}" ใช่หรือไม่?`)) return;
+    if (!await appConfirm(`ลบธนาคาร "${bankName}" ใช่หรือไม่?`)) return;
     try {
       await deleteMut.mutateAsync({ bankId });
       onDeleted();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+      void appAlert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };
 

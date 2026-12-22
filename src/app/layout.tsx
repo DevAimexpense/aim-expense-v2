@@ -3,6 +3,7 @@ import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { COMPANY } from "@/lib/company";
 import { PLAN_LABELS, PLAN_PRICING_THB, SELF_SERVE_PLANS } from "@/lib/plans";
+import { AppDialogHost } from "@/components/ui/app-dialog";
 import "./globals.css";
 
 // JSON-LD — ให้ Google/LINE/AI อ่านตัวตนบริษัท ช่องทางติดต่อ และตัวสินค้าได้จาก HTML โดยตรง (ทุกหน้า)
@@ -94,6 +95,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ORGANIZATION_JSON_LD) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SOFTWARE_JSON_LD) }} />
         {children}
+        {/* DLG-01: แทน confirm/alert/prompt ของเบราว์เซอร์ (ผู้ใช้กด "ไม่ต้องแสดงอีก" แล้วปุ่มเงียบ) */}
+        <AppDialogHost />
         <Analytics />
         <SpeedInsights />
       </body>

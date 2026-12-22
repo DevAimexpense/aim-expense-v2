@@ -13,11 +13,15 @@ import { taxInvoiceRouter } from "./taxInvoice.router";
 import {
   receiptVoidPlan,
   receiptEditBlockReason,
+  receiptResetInfo,
+  receiptResetSummary,
   nextReceiptTaxDocMode,
   billingEditBlockReason,
   settledAmountAfterEdit,
 } from "../lib/receipt-output-vat";
-import { withReplacementNote, receiptReplacementNote } from "../lib/ti-replacement";
+import { withReplacementNote, receiptReplacementNote, replacementNote } from "../lib/ti-replacement";
+import { resetDraftDateBlockReason } from "../lib/ti-reset";
+import { branchLabelOf } from "@/lib/wht-form-utils";
 import { filedVatPeriodWarning } from "../lib/vat-period";
 import { branchCode, combinedReceiptBuyerBranchError } from "@/lib/branch-label";
 import { assertPeriodOpen } from "../lib/period-lock";
@@ -28,7 +32,7 @@ import {
   SHEET_TABS,
 } from "../services/google-sheets.service";
 import { computeNextDocNumber, withDocNumberLock, docPeriod } from "../lib/doc-number";
-import { withLock } from "../lib/lock";
+import { withLock, withLocks } from "../lib/lock";
 import { invalidateTab } from "../lib/cache";
 import { assertVatAllowed } from "../lib/org-vat";
 import { isDocInScope } from "../lib/doc-scope";
@@ -216,6 +220,33 @@ function shapeHeader(r: Record<string, string>) {
   };
 }
 
+/** RC-RESET/RC-04: ใบกำกับคู่ถูกออกใหม่ด้วย → ต้องมีสิทธิ์จัดการใบกำกับภาษี */
+function receiptResetForbiddenReason(tiNo: string): string {
+  return `ใบเสร็จนี้มีใบกำกับภาษีคู่ ${tiNo} — ต้องให้ผู้มีสิทธิ์จัดการใบกำกับภาษีเป็นผู้แก้`;
+}
+
+/** RC-RESET: สถานะรีเซ็ตของใบเสร็จออกตรง (สำหรับหน้าแก้ไข/เมนู) · อ่านไม่ได้ → ไม่บอกล่วงหน้า (server ตรวจซ้ำตอนบันทึก) */
+async function receiptResetFor(
+  sheets: GoogleSheetsService,
+  receipt: Record<string, string>,
+  canManageTaxInvoices: boolean,
+) {
+  const [tis, notes] = await Promise.all([
+    sheets.getAll(SHEET_TABS.TAX_INVOICES).catch(() => [] as Record<string, string>[]),
+    sheets.getAll(SHEET_TABS.CREDIT_NOTES).catch(() => [] as Record<string, string>[]),
+  ]);
+  const info = receiptResetInfo(receipt, tis, notes);
+  return {
+    locked: info.locked,
+    // RC-04: บอกตั้งแต่เปิดหน้าแก้ไข — ไม่ให้กรอกฟอร์มจนเสร็จแล้วค่อยถูกปฏิเสธตอนบันทึก (ข้อความเดียวกับ updateReceipt)
+    blockReason:
+      info.blockReason ||
+      (info.locked && info.pairedTi && !canManageTaxInvoices ? receiptResetForbiddenReason(info.pairedTi.DocNumber || "") : null),
+    pairedTiNumber: info.pairedTi?.DocNumber || "",
+    summary: info.locked ? receiptResetSummary(receipt, info.pairedTi) : "",
+  };
+}
+
 /** ลบใบกำกับภาษีคู่ที่ยังเป็นร่าง (ยังไม่มีเลข = ไม่มีผลทางภาษี) — ใช้ตอนแก้/ยกเลิกใบเสร็จ (SALE-14/15) */
 async function deleteDraftPairedTaxInvoices(
   sheets: GoogleSheetsService,
@@ -399,6 +430,11 @@ export const billingRouter = router({
         // NAME-05: ผู้จัดทำ = ชื่อบนเอกสารปัจจุบันของคนออก (ตรงกับที่พิมพ์บนเอกสาร)
         header: { ...shapeHeader(header), preparedBy: await printedPreparerName(header) },
         lines: lines.map(shapeLine),
+        // RC-RESET: ใบเสร็จออกตรงที่เป็นเอกสารภาษีแล้ว — หน้าแก้ไขต้องขอเหตุผลก่อน
+        receiptReset:
+          header.DocKind === "receipt"
+            ? await receiptResetFor(sheets, header, ctx.org.role === "admin" || !!ctx.org.permissions.manageTaxInvoices)
+            : null,
       };
     }),
 
@@ -1092,6 +1128,8 @@ export const billingRouter = router({
       BillingCreateInput.omit({ dueDate: true, sourceQuotationId: true, terms: true }).extend({
         billingId: z.string(),
         paymentMethod: PaymentMethod.default("transfer"),
+        /** RC-RESET: เหตุผลที่รีเซ็ตแก้ใบที่เป็นเอกสารภาษีแล้ว (โหมดรวม / มีใบกำกับคู่ออกเลขแล้ว) */
+        resetReason: z.string().trim().max(500).optional(),
       })
     )
     // SALE-16: lock ต่อใบ (key เดียวกับ voidReceipt / issueReceiptTaxInvoice) — 2 คนแก้พร้อมกัน
@@ -1109,12 +1147,69 @@ export const billingRouter = router({
       // SALE-13: โหมดรวม (= ใบกำกับภาษี) แก้ไม่ได้ · SALE-01: มีใบกำกับคู่ที่ออกเลขแล้ว → แก้ใบเสร็จฝั่งเดียว
       // จะทำให้ 2 เอกสารไม่ตรงกัน (ภาษีขายนับจากใบกำกับ) — ต้องยกเลิกใบกำกับก่อน แล้วค่อยแก้
       if (ctx.org.googleSpreadsheetId) await invalidateTab(ctx.org.googleSpreadsheetId, SHEET_TABS.TAX_INVOICES);
-      const pairedTis = (await sheets.getAll(SHEET_TABS.TAX_INVOICES)).filter(
+      const firstTis = (await sheets.getAll(SHEET_TABS.TAX_INVOICES)).filter(
         (t) => t.SourceBillingID === input.billingId,
       );
-      const blocked = receiptEditBlockReason(existing, pairedTis);
-      if (blocked) {
-        throw new TRPCError({ code: "PRECONDITION_FAILED", message: blocked });
+      // RC-RESET (Pim 22/12/2569): ใบที่เป็นเอกสารภาษีแล้ว แก้ได้แบบรีเซ็ต — บันทึก = ออกใหม่ด้วยเลขเดิม
+      // RC-03: ถือ lock เดียวกับออกใบลด/เพิ่มหนี้ (note-src) และบันทึกรับเงินที่ใบกำกับคู่ (billing:{tiId})
+      // ลำดับ receipt-ti → note-src → billing ทุกที่ (ไม่มีที่ไหนถือย้อนลำดับ)
+      const pre = receiptResetInfo(existing, firstTis, []);
+      const extraLocks = !pre.locked
+        ? []
+        : pre.pairedTi
+          ? [`note-src:${ctx.org.orgId}:${pre.pairedTi.TaxInvoiceID}`, `billing:${ctx.org.orgId}:${pre.pairedTi.TaxInvoiceID}`]
+          : [`note-src:${ctx.org.orgId}:${input.billingId}`];
+      return withLocks(extraLocks, async () => {
+      let pairedTis = firstTis;
+      let creditNotes: Record<string, string>[] = [];
+      if (pre.locked) {
+        // อ่านสดหลังได้ lock — มีคนออกใบลดหนี้/รับเงินที่ใบกำกับคู่ระหว่างรอ ต้องเห็น
+        if (ctx.org.googleSpreadsheetId) {
+          await invalidateTab(ctx.org.googleSpreadsheetId, SHEET_TABS.TAX_INVOICES);
+          await invalidateTab(ctx.org.googleSpreadsheetId, SHEET_TABS.CREDIT_NOTES);
+        }
+        try {
+          [pairedTis, creditNotes] = await Promise.all([
+            sheets.getAll(SHEET_TABS.TAX_INVOICES).then((all) => all.filter((t) => t.SourceBillingID === input.billingId)),
+            sheets.getAll(SHEET_TABS.CREDIT_NOTES),
+          ]);
+        } catch (e) {
+          // RC-01: อ่านไม่ได้ = ไม่รู้ว่ามีใบลด/เพิ่มหนี้อ้างอยู่ไหม → ห้ามแก้ (ไม่ fail-open แบบ TR-05)
+          console.error("[billing.updateReceipt] read TAX_INVOICES/CREDIT_NOTES", input.billingId, e);
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "อ่านข้อมูลใบกำกับภาษี/ใบลดหนี้ไม่สำเร็จ — ยังไม่ได้แก้ไขเอกสาร ลองบันทึกอีกครั้งในอีกสักครู่",
+          });
+        }
+      }
+      const reset = receiptResetInfo(existing, pairedTis, creditNotes);
+      const receiptNo = existing.ReceiptNumber || existing.DocNumber;
+      if (!reset.locked) {
+        const blocked = receiptEditBlockReason(existing, pairedTis);
+        if (blocked) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: blocked });
+        }
+      } else {
+        if (reset.blockReason) throw new TRPCError({ code: "PRECONDITION_FAILED", message: reset.blockReason });
+        const reason = (input.resetReason || "").trim();
+        if (reason.length < 3) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `ใบ ${receiptNo} เป็นเอกสารภาษีที่ออกแล้ว — กรุณาระบุเหตุผลที่รีเซ็ตแก้ไข (อย่างน้อย 3 ตัวอักษร)`,
+          });
+        }
+        // ใบกำกับคู่ถูกออกใหม่ด้วย → ต้องมีสิทธิ์ใบกำกับภาษี (เหมือนยกเลิกพร้อมใบเสร็จ)
+        if (reset.pairedTi && ctx.org.role !== "admin" && !ctx.org.permissions.manageTaxInvoices) {
+          throw new TRPCError({ code: "FORBIDDEN", message: receiptResetForbiddenReason(reset.pairedTi.DocNumber || "") });
+        }
+        // เลขรันรายเดือน — วันที่ใหม่ต้องอยู่เดือนเดียวกับเลขเดิม (ทั้งใบเสร็จและใบกำกับคู่)
+        const dateBlock =
+          resetDraftDateBlockReason(receiptNo, input.docDate) ||
+          (reset.pairedTi ? resetDraftDateBlockReason(reset.pairedTi.DocNumber || "", input.docDate) : null) ||
+          (existing.DocDate && existing.DocDate.slice(0, 7) !== input.docDate.slice(0, 7)
+            ? `ใบ ${receiptNo} เป็นเอกสารภาษีของเดือน ${existing.DocDate.slice(5, 7)}/${Number(existing.DocDate.slice(0, 4)) + 543} — วันที่ต้องอยู่ในเดือนเดียวกัน (ถ้าต้องย้ายเดือน ให้ยกเลิกแล้วออกใบใหม่)`
+            : null);
+        if (dateBlock) throw new TRPCError({ code: "PRECONDITION_FAILED", message: dateBlock });
       }
       const customer = await sheets.getCustomerById(input.customerId);
       if (!customer) {
@@ -1145,6 +1240,21 @@ export const billingRouter = router({
       );
       const missingBranch = combinedReceiptBuyerBranchError(taxDocMode, customer); // SALE-24
       if (missingBranch) throw new TRPCError({ code: "PRECONDITION_FAILED", message: missingBranch });
+      if (reset.locked) {
+        // RC-RESET: เอกสารภาษีที่ออกแล้วต้องยังเป็นเอกสารภาษี — แก้เป็นไม่มี VAT = ยกเลิก ไม่ใช่แก้
+        if (!hasVatNow) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: `ใบ ${receiptNo} เป็นเอกสารภาษีที่ออกแล้ว — แก้เป็นไม่มี VAT ไม่ได้ ให้ยกเลิกแล้วออกใบใหม่`,
+          });
+        }
+        if (reset.pairedTi && (!customer.TaxID || !customer.BranchType)) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: `ใบกำกับภาษีคู่ ${reset.pairedTi.DocNumber} ต้องมีเลขประจำตัวผู้เสียภาษีและสาขาของลูกค้า — เพิ่มข้อมูลลูกค้าก่อน`,
+          });
+        }
+      }
       await deleteDraftPairedTaxInvoices(sheets, pairedTis, {
         orgId: ctx.org.orgId,
         userId: ctx.session.userId,
@@ -1209,7 +1319,9 @@ export const billingRouter = router({
           action: "update",
           entityType: "receipt",
           entityRef: input.billingId,
-          summary: `แก้ไขใบเสร็จรับเงิน ${existing.ReceiptNumber || existing.DocNumber}`,
+          summary: reset.locked
+            ? `รีเซ็ตแก้ไข${taxDocMode === "combined" ? "ใบเสร็จรับเงิน/ใบกำกับภาษี" : "ใบเสร็จรับเงิน"} ${receiptNo} แล้วออกใหม่ด้วยเลขเดิม: ${(input.resetReason || "").trim()}`
+            : `แก้ไขใบเสร็จรับเงิน ${receiptNo}`,
         },
       });
 
@@ -1217,7 +1329,79 @@ export const billingRouter = router({
       let taxInvoiceId: string | undefined;
       let taxInvoiceNumber: string | undefined;
       let pairedWarning: string | undefined;
-      if (taxDocMode === "separate") {
+      if (reset.pairedTi) {
+        // RC-RESET: ใบกำกับคู่ที่ออกแล้ว → เขียนทับจากใบเสร็จที่แก้ คงเลข/สถานะออกแล้ว (UpdatedAt ใหม่ = Drive ได้ฉบับใหม่)
+        const ti = reset.pairedTi;
+        // RC-02: ใบเสร็จเขียนแล้ว — ถ้าใบกำกับคู่เขียนไม่สำเร็จ ต้องบอกให้กดบันทึกซ้ำ (ใบยังล็อก บันทึกซ้ำ = เขียนทั้งคู่ใหม่)
+        try {
+        const oldLines = (await sheets.getAll(SHEET_TABS.TAX_INVOICE_LINES)).filter(
+          (l) => l.TaxInvoiceID === ti.TaxInvoiceID,
+        );
+        const natureAt = (i: number) =>
+          oldLines.find((l) => parseInt(l.LineNumber, 10) === i + 1)?.ExpenseNature || "service";
+        await sheets.updateById(SHEET_TABS.TAX_INVOICES, "TaxInvoiceID", ti.TaxInvoiceID, {
+          DocDate: input.docDate,
+          CustomerID: customer.CustomerID,
+          CustomerNameSnapshot: customer.CustomerName || "",
+          CustomerTaxIdSnapshot: customer.TaxID || "",
+          CustomerBranchSnapshot: branchLabelOf(customer.BranchType || "", customer.BranchNumber || ""),
+          CustomerAddressSnapshot: customer.Address || customer.BillingAddress || "",
+          EventID: input.eventId || "",
+          ProjectName: input.projectName || "",
+          Subtotal: totals.subtotal,
+          DiscountAmount: input.discountAmount,
+          VATAmount: totals.vatAmount,
+          VATIncluded: input.vatIncluded ? "TRUE" : "FALSE",
+          GrandTotal: totals.grandTotal,
+          Notes: withReplacementNote(input.notes || "", replacementNote(pairedTis)),
+          UpdatedAt: new Date().toISOString(),
+        });
+        await sheets.deleteRowsWhere(SHEET_TABS.TAX_INVOICE_LINES, "TaxInvoiceID", ti.TaxInvoiceID);
+        await sheets.appendRowsByHeaders(
+          SHEET_TABS.TAX_INVOICE_LINES,
+          input.lines.map((l, i) => ({
+            LineID: GoogleSheetsService.generateId("TIL"),
+            TaxInvoiceID: ti.TaxInvoiceID,
+            LineNumber: i + 1,
+            Description: l.description,
+            ExpenseNature: natureAt(i),
+            Quantity: l.quantity,
+            UnitPrice: l.unitPrice,
+            DiscountPercent: l.discountPercent,
+            LineTotal: totals.lineTotals[i],
+            Notes: l.notes || "",
+          })),
+        );
+        } catch (e) {
+          console.error("[billing.updateReceipt] RC-RESET paired TI rewrite failed", ti.TaxInvoiceID, e);
+          await safeAuditLog({
+            data: {
+              orgId: ctx.org.orgId,
+              userId: ctx.session.userId,
+              action: "update",
+              entityType: "tax_invoice",
+              entityRef: ti.TaxInvoiceID,
+              summary: `รีเซ็ตแก้ไขใบเสร็จ ${receiptNo} แล้ว แต่เขียนใบกำกับภาษีคู่ ${ti.DocNumber} ไม่สำเร็จ — ยอด 2 ใบยังไม่ตรงกัน รอบันทึกซ้ำ`,
+            },
+          });
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: `บันทึกใบเสร็จ ${receiptNo} แล้ว แต่ใบกำกับภาษีคู่ ${ti.DocNumber} ยังไม่อัปเดต — กด "บันทึก" อีกครั้ง (ใช้ข้อมูลเดิม) เพื่อให้ 2 ใบตรงกัน`,
+          });
+        }
+        await safeAuditLog({
+          data: {
+            orgId: ctx.org.orgId,
+            userId: ctx.session.userId,
+            action: "update",
+            entityType: "tax_invoice",
+            entityRef: ti.TaxInvoiceID,
+            summary: `รีเซ็ตแก้ไขใบกำกับภาษี ${ti.DocNumber} (คู่กับใบเสร็จ ${receiptNo}) แล้วออกใหม่ด้วยเลขเดิม: ${(input.resetReason || "").trim()}`,
+          },
+        });
+        taxInvoiceId = ti.TaxInvoiceID;
+        taxInvoiceNumber = ti.DocNumber;
+      } else if (taxDocMode === "separate") {
         const paired = await issuePairedTaxInvoice(ctx, input.billingId, input.docDate, customer);
         taxInvoiceId = paired.taxInvoiceId;
         taxInvoiceNumber = paired.docNumber;
@@ -1226,10 +1410,16 @@ export const billingRouter = router({
 
       // ย้าย DocDate ข้ามเดือนหลังมีเลขแล้ว: คงเลขเดิม แต่เตือนผู้ใช้ (DOC-07)
       const warning =
-        [monthMoveWarning(existing.DocDate, input.docDate, existing.ReceiptNumber || existing.DocNumber), pairedWarning]
+        [
+          monthMoveWarning(existing.DocDate, input.docDate, existing.ReceiptNumber || existing.DocNumber),
+          pairedWarning,
+          // RC-RESET: แก้เอกสารภาษีของงวดที่เลยกำหนดยื่น ภ.พ.30 แล้ว → เตือนยื่นเพิ่มเติม
+          reset.locked ? filedVatPeriodWarning(input.docDate, todayBangkok()) : undefined,
+        ]
           .filter(Boolean)
           .join("\n\n") || undefined;
       return { success: true, billingId: input.billingId, taxInvoiceId, taxInvoiceNumber, warning };
+      }, { ttlMs: 60_000 });
     }, { ttlMs: 60_000 })),
 
   /** ยกเลิกใบเสร็จรับเงินที่ออกโดยตรง (เลขที่ยังคงอยู่ ไม่นำกลับมาใช้ซ้ำ) */

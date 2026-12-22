@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -167,9 +169,9 @@ export function TaxInvoicesClient() {
     }
   };
 
-  const handleIssue = (r: Row) => {
+  const handleIssue = async (r: Row) => {
     const again = isResetDraft(r);
-    const ok = confirm(
+    const ok = await appConfirm(
       again
         ? `ออกใบกำกับภาษี ${r.docNumber} อีกครั้ง (ใช้เลขเดิม)?\nเอกสารจะถูก lock และกลับไปนับในรายงานภาษีขาย`
         : "ออกเลขใบกำกับภาษี? เลขจะเรียงต่อเนื่อง และเอกสารจะถูก lock (แก้ได้ภายหลังด้วยการรีเซ็ต)",
@@ -181,8 +183,8 @@ export function TaxInvoicesClient() {
     });
   };
 
-  const handleDelete = (r: Row) => {
-    if (!confirm("ลบร่างใบกำกับภาษีนี้?")) return;
+  const handleDelete = async (r: Row) => {
+    if (!await appConfirm("ลบร่างใบกำกับภาษีนี้?")) return;
     run(r.taxInvoiceId, async () => {
       await deleteMut.mutateAsync({ taxInvoiceId: r.taxInvoiceId });
       return "ลบร่างแล้ว";

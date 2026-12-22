@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appPrompt } from "@/components/ui/app-dialog";
 // SALE-02: รายการใบลดหนี้/ใบเพิ่มหนี้ — ออกใหม่ได้จากหน้าใบกำกับภาษี / ใบเสร็จรับเงิน-ใบกำกับภาษี
 import { useState } from "react";
 import Link from "next/link";
@@ -15,7 +17,7 @@ export function CreditNotesClient() {
   const [error, setError] = useState<string | null>(null);
 
   const handleVoid = async (noteId: string, label: string) => {
-    const reason = window.prompt(`ยกเลิก${label}? เลขที่จะไม่ถูกนำกลับมาใช้\n\nเหตุผลการยกเลิก (จำเป็น):`, "");
+    const reason = await appPrompt(`ยกเลิก${label}? เลขที่จะไม่ถูกนำกลับมาใช้\n\nเหตุผลการยกเลิก (จำเป็น):`, "");
     if (reason === null) return;
     if (reason.trim().length < 3) {
       setError("กรุณาระบุเหตุผลการยกเลิก (อย่างน้อย 3 ตัวอักษร)");

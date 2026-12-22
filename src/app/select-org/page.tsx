@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appAlert } from "@/components/ui/app-dialog";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc/client";
@@ -38,7 +40,7 @@ export default function SelectOrgPage() {
       router.push("/dashboard");
       router.refresh();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+      void appAlert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };
 

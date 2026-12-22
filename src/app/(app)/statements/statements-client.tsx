@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 // ===========================================
 // Statement ธนาคารรายเดือน — เลือกเดือน → เห็นทุกบัญชีของบริษัทว่าอัปโหลดแล้วหรือยัง
 // ไฟล์ไปอยู่ที่ Google Drive: Reports/{ปี}/{เดือน}/ — แชร์โฟลเดอร์ Reports ให้สำนักงานบัญชีครั้งเดียว
@@ -103,7 +105,7 @@ export function StatementsClient({ isAdmin, userId }: { isAdmin: boolean; userId
   };
 
   const remove = async (s: Statement) => {
-    if (!window.confirm(`ลบ ${s.fileName}?\nไฟล์ใน Google Drive จะถูกย้ายไปถังขยะ (กู้คืนได้ใน 30 วัน)`)) return;
+    if (!await appConfirm(`ลบ ${s.fileName}?\nไฟล์ใน Google Drive จะถูกย้ายไปถังขยะ (กู้คืนได้ใน 30 วัน)`)) return;
     setError(null);
     try {
       await deleteMut.mutateAsync({ statementId: s.statementId });

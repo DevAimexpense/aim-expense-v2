@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
@@ -284,7 +286,7 @@ export function NewQuotationClient({ mode, initial }: Props) {
           quotationId: initial.quotationId,
         });
         // DOC-25: ย้ายวันที่ข้ามเดือนหลังมีเลขแล้ว → แจ้งว่าเลขยังเป็นของเดือนเดิม
-        if (res.warning) alert(res.warning);
+        if (res.warning) void appAlert(res.warning);
         router.push(`/quotations/${initial.quotationId}`);
       } else {
         const result = await createMut.mutateAsync(payload);

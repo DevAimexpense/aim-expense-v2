@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useState } from "react";
@@ -160,7 +162,7 @@ export function BillingsClient({ entityType = "company" }: { entityType?: string
   };
 
   const handleSend = async (b: BillingRow) => {
-    if (!confirm(`ส่งใบวางบิล ${b.docNumber}?`)) return;
+    if (!await appConfirm(`ส่งใบวางบิล ${b.docNumber}?`)) return;
     setError(null);
     setNotice(null);
     setBusyId(b.billingId);

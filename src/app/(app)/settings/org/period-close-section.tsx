@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appPrompt } from "@/components/ui/app-dialog";
 // ===========================================
 // CTRL-01: ปิดงวดบัญชี — ปิดแล้วเอกสาร/รายการของเดือนนั้นแก้ ยกเลิก หรือออกย้อนหลังไม่ได้
 // ผู้มีสิทธิ์: เจ้าขององค์กร (เสมอ) + คนที่เจ้าของ/ผู้มีสิทธิ์มอบให้
@@ -38,12 +40,12 @@ export function PeriodCloseSection() {
     }
   };
 
-  const onClose = () => {
-    if (!window.confirm(`ปิดงวดถึง ${thaiPeriodLabel(month)}?\nเอกสารและรายการจ่ายที่ลงงวดถึงเดือนนี้จะแก้/ยกเลิก/ออกย้อนหลังไม่ได้จนกว่าจะเปิดงวด`)) return;
+  const onClose = async () => {
+    if (!await appConfirm(`ปิดงวดถึง ${thaiPeriodLabel(month)}?\nเอกสารและรายการจ่ายที่ลงงวดถึงเดือนนี้จะแก้/ยกเลิก/ออกย้อนหลังไม่ได้จนกว่าจะเปิดงวด`)) return;
     void run(() => closeMut.mutateAsync({ month }), `ปิดงวดถึง ${thaiPeriodLabel(month)} แล้ว`);
   };
-  const onReopen = () => {
-    const reason = window.prompt(`เปิดงวดตั้งแต่ ${thaiPeriodLabel(month)} (เดือนนี้และหลังจากนี้แก้ไขได้)\n\nเหตุผล (จำเป็น — บันทึกใน log):`, "");
+  const onReopen = async () => {
+    const reason = await appPrompt(`เปิดงวดตั้งแต่ ${thaiPeriodLabel(month)} (เดือนนี้และหลังจากนี้แก้ไขได้)\n\nเหตุผล (จำเป็น — บันทึกใน log):`, "");
     if (reason === null) return;
     void run(() => reopenMut.mutateAsync({ month, reason: reason.trim() }), `เปิดงวดตั้งแต่ ${thaiPeriodLabel(month)} แล้ว`);
   };

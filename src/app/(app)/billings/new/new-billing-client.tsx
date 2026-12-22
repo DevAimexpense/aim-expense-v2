@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
@@ -116,6 +118,8 @@ interface Props {
   notice?: string;
   /** SALE-17b: สร้างใบเสร็จออกแทนใบเสร็จออกตรงที่ยกเลิก (BillingID ใบเดิม) */
   replacesBillingId?: string;
+  /** RC-RESET: เหตุผลที่รีเซ็ตแก้ใบเสร็จที่เป็นเอกสารภาษีแล้ว (ส่งไปกับ updateReceipt) */
+  resetReason?: string;
 }
 
 const PAYMENT_METHODS = [
@@ -132,6 +136,7 @@ export function NewBillingClient({
   kind = "billing",
   notice,
   replacesBillingId,
+  resetReason,
 }: Props) {
   const isReceipt = kind === "receipt";
   const backHref = isReceipt ? "/receipts" : "/billings";
@@ -310,6 +315,9 @@ export function NewBillingClient({
         notes: l.notes.trim() || undefined,
       })),
     };
+    // ใบเสร็จใหม่: เปิดแท็บเอกสารก่อน await — browser บล็อก window.open หลัง async แบบเงียบ
+    // DLG-02: แก้ไข/รีเซ็ต ไม่เปิดล่วงหน้า (server ปฏิเสธบ่อยกว่า เช่น ย้ายเดือน → แท็บเปล่าโผล่แล้วปิด) · PDF บันทึกลง Drive เบื้องหลังอยู่แล้ว
+    const win = isReceipt && mode !== "edit" ? window.open("about:blank", "_blank") : null;
     try {
       if (isReceipt) {
         // ใบเสร็จไม่มี dueDate/terms — ตัดออกจาก payload (ตัวแปรที่ไม่ใช้ตั้งใจทิ้ง)
@@ -320,13 +328,14 @@ export function NewBillingClient({
                 billingId: initial.billingId,
                 ...receiptPayload,
                 paymentMethod,
+                resetReason,
               })
             : await receiptMut.mutateAsync({ ...receiptPayload, paymentMethod, replacesBillingId });
         utils.billing.list.invalidate();
         utils.billing.getById.invalidate({ billingId: result.billingId });
         utils.taxInvoice.list.invalidate(); // SALE-14: ร่างเก่าถูกลบ / ใบกำกับคู่ใหม่
         // DOC-25: ย้ายวันที่ข้ามเดือนหลังมีเลขแล้ว → แจ้งว่าเลขยังเป็นของเดือนเดิม
-        if ("warning" in result && result.warning) alert(result.warning);
+        if ("warning" in result && result.warning) void appAlert(result.warning);
         // DOC-02: บันทึก PDF ลง Drive เบื้องหลังทันที — ไม่พึ่งแท็บเอกสาร (Safari/iPad บล็อก popup หลัง await)
         // iframe อยู่ใน document.body จึงทำงานต่อได้แม้เปลี่ยนหน้าไป /receipts
         ensureSalesDocSaved({ kind: "receipt", id: result.billingId, version: `saved-${Date.now()}`, savedFor: "", savedUrl: "" });
@@ -334,7 +343,8 @@ export function NewBillingClient({
         if ("taxInvoiceId" in result && "taxInvoiceNumber" in result && result.taxInvoiceId && result.taxInvoiceNumber) {
           ensureSalesDocSaved({ kind: "tax-invoice", id: String(result.taxInvoiceId), version: `saved-${Date.now()}`, savedFor: "", savedUrl: "" });
         }
-        window.open(`/documents/receipt/${result.billingId}`, "_blank", "noopener");
+        if (win) win.location.href = `/documents/receipt/${result.billingId}`;
+        else window.open(`/documents/receipt/${result.billingId}`, "_blank", "noopener");
         router.push("/receipts");
         return;
       }
@@ -343,7 +353,7 @@ export function NewBillingClient({
         utils.billing.list.invalidate();
         utils.billing.getById.invalidate({ billingId: initial.billingId });
         // DOC-25: ย้ายวันที่ข้ามเดือนหลังมีเลขแล้ว → แจ้งว่าเลขยังเป็นของเดือนเดิม
-        if (res.warning) alert(res.warning);
+        if (res.warning) void appAlert(res.warning);
         router.push(`/billings/${initial.billingId}`);
       } else {
         const result = await createMut.mutateAsync(payload);
@@ -351,6 +361,7 @@ export function NewBillingClient({
         router.push(`/billings/${result.billingId}`);
       }
     } catch (e) {
+      win?.close();
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };

@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appAlert } from "@/components/ui/app-dialog";
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { PaymentModal } from "../payments/payment-modal";
@@ -123,7 +125,7 @@ export default function ApprovalsPage() {
       setShowApprove(false);
       utils.payment.list.invalidate();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+      void appAlert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };
 
@@ -139,7 +141,7 @@ export default function ApprovalsPage() {
       setRejectReason("");
       utils.payment.list.invalidate();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+      void appAlert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };
 

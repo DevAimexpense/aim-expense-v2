@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -59,7 +61,7 @@ export function TaxInvoiceDetailClient({
   const handleIssue = async () => {
     const again = !!detail.data?.header.docNumber;
     if (
-      !confirm(
+      !await appConfirm(
         again
           ? `ออกใบกำกับภาษี ${detail.data?.header.docNumber} อีกครั้ง (ใช้เลขเดิม)? เอกสารจะถูก lock และกลับไปนับในรายงานภาษีขาย`
           : "ออกเลขใบกำกับภาษี? เลขจะเรียงต่อเนื่องตาม RD requirement และเอกสารจะถูก lock (แก้ภายหลังได้ด้วยการรีเซ็ต)",
@@ -71,7 +73,8 @@ export function TaxInvoiceDetailClient({
       const r = await issueMut.mutateAsync({ taxInvoiceId });
       refresh();
       // CTRL-13: ลงวันที่ในงวด ภ.พ.30 ที่เลยกำหนดยื่นแล้ว → แจ้งให้ยื่นเพิ่มเติม
-      alert(`ออกใบกำกับภาษี ${r.docNumber} สำเร็จ${r.warning ? `\n\n⚠️ ${r.warning}` : ""}`);
+      // DLG-01: สำเร็จเฉย ๆ ไม่ต้องเด้งหน้าต่าง (หน้าแสดงเลข/สถานะใหม่อยู่แล้ว) — เด้งเฉพาะมีคำเตือน
+      if (r.warning) void appAlert(`ออกใบกำกับภาษี ${r.docNumber} แล้ว\n\n⚠️ ${r.warning}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
@@ -107,7 +110,7 @@ export function TaxInvoiceDetailClient({
   };
 
   const handleDelete = async () => {
-    if (!confirm("ลบ draft ใบกำกับภาษีนี้?")) return;
+    if (!await appConfirm("ลบ draft ใบกำกับภาษีนี้?")) return;
     setError(null);
     try {
       await deleteMut.mutateAsync({ taxInvoiceId });

@@ -183,6 +183,52 @@ export function receiptVoidPlan(receipt: Row, taxInvoices: Row[]) {
   };
 }
 
+/**
+ * RC-RESET (Pim 22/12/2569): ใบเสร็จออกตรงที่เป็นเอกสารภาษีแล้ว (โหมดรวม = ใบเสร็จ/ใบกำกับ ·
+ * โหมดแยกที่มีใบกำกับคู่ออกเลขแล้ว) "รีเซ็ตเพื่อแก้ไข" ได้ — บันทึกการแก้ = ออกใหม่ทันทีด้วยเลขเดิม
+ * (ทั้งเลขใบเสร็จและเลขใบกำกับคู่) ไม่มีช่วงค้างเป็นร่าง จึงไม่กระทบปิดงวด/ภ.พ.30 ระหว่างแก้
+ * ห้ามเมื่อ: ยกเลิกแล้ว · มีใบลด/เพิ่มหนี้อ้างอยู่ · ใบกำกับคู่บันทึกรับเงินแยกไว้แล้ว (งวดปิดตรวจแยก)
+ */
+export function receiptResetInfo(
+  receipt: Row,
+  taxInvoices: Row[],
+  notes: Row[],
+): { locked: boolean; pairedTi: Row | null; blockReason: string | null } {
+  const pairedTi =
+    taxInvoices.find((t) => t.SourceBillingID === receipt.BillingID && t.Status === "issued") || null;
+  const locked = receipt.DocKind === "receipt" && (receipt.TaxDocMode === "combined" || !!pairedTi);
+  if (!locked) return { locked: false, pairedTi: null, blockReason: null };
+  const no = receipt.ReceiptNumber || receipt.DocNumber || "";
+  if (receipt.Status === "void") return { locked, pairedTi, blockReason: "ใบเสร็จรับเงินนี้ถูกยกเลิกแล้ว แก้ไขไม่ได้" };
+  const noteSource = pairedTi ? pairedTi.TaxInvoiceID : receipt.BillingID;
+  const active = notes
+    .filter((n) => n.SourceID === noteSource && n.Status === "issued")
+    .map((n) => n.DocNumber || "");
+  if (active.length > 0) {
+    return {
+      locked,
+      pairedTi,
+      blockReason: `ใบ ${pairedTi?.DocNumber || no} มีใบลด/เพิ่มหนี้ ${active.join(", ")} อ้างอยู่ — ยกเลิกใบเหล่านั้นก่อน`,
+    };
+  }
+  if (pairedTi && num(pairedTi.PaidAmount) > 0) {
+    return {
+      locked,
+      pairedTi,
+      blockReason: `ใบกำกับคู่ ${pairedTi.DocNumber} บันทึกรับเงินแยกไว้แล้ว — แก้ยอดไม่ได้ ให้ออกใบลดหนี้/เพิ่มหนี้แทน`,
+    };
+  }
+  return { locked, pairedTi, blockReason: null };
+}
+
+/** RC-RESET: ข้อความบอกผู้ใช้ว่าบันทึกแล้วจะเกิดอะไร (หน้าแก้ไข / เมนู) */
+export function receiptResetSummary(receipt: Row, pairedTi: Row | null): string {
+  const no = receipt.ReceiptNumber || receipt.DocNumber || "";
+  return pairedTi
+    ? `บันทึกแล้วจะออกใบเสร็จ ${no} และใบกำกับภาษีคู่ ${pairedTi.DocNumber} ใหม่ด้วยเลขเดิม`
+    : `บันทึกแล้วจะออกใบเสร็จรับเงิน/ใบกำกับภาษี ${no} ใหม่ด้วยเลขเดิม`;
+}
+
 /** SALE-13: ใบเสร็จออกตรงที่แก้ไม่ได้แล้ว — คืนข้อความเหตุผล หรือ null = แก้ได้ */
 export function receiptEditBlockReason(receipt: Row, taxInvoices: Row[]): string | null {
   if (receipt.Status === "void") return "ใบเสร็จรับเงินนี้ถูกยกเลิกแล้ว แก้ไขไม่ได้";

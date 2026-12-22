@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import type { DbdCompany } from "@/server/services/dbd.service";
 import { trpc } from "@/lib/trpc/client";
@@ -276,7 +278,7 @@ function CustomerModal({
 
   const handleDelete = async () => {
     if (!isEdit) return;
-    if (!confirm(`ลบ "${customer.customerName}" ใช่หรือไม่?`)) return;
+    if (!await appConfirm(`ลบ "${customer.customerName}" ใช่หรือไม่?`)) return;
     setError(null);
     try {
       await deleteMut.mutateAsync({ customerId: customer.customerId });

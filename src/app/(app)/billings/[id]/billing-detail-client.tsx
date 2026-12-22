@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appPrompt } from "@/components/ui/app-dialog";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
@@ -62,17 +64,17 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
     mut: typeof sendMut | typeof voidMut,
     confirmText?: string
   ) => {
-    if (confirmText && !confirm(confirmText)) return;
     // RPT-08: ยกเลิกใบที่รับเงินบางส่วนแล้ว → ต้องระบุเหตุผล/การจัดการเงินที่รับไว้
+    // DLG-01: ใช้หน้าต่างเดียว (กรอกเหตุผล = ยืนยัน) ไม่เด้งซ้อนกัน 2 ครั้ง
     let reason: string | undefined;
     if (mut === voidMut && detail.data?.header.status === "partial") {
-      const r = window.prompt(
-        `ใบวางบิลนี้รับเงินแล้ว ${detail.data.header.paidAmount.toLocaleString("th-TH")} บาท\nระบุเหตุผลและการจัดการเงินที่รับไว้ (เช่น คืนลูกค้าแล้ว / โอนไปใบวางบิลใหม่):`,
+      const r = await appPrompt(
+        `${confirmText ?? "ยกเลิกใบวางบิล?"}\nใบวางบิลนี้รับเงินแล้ว ${detail.data.header.paidAmount.toLocaleString("th-TH")} บาท\nระบุเหตุผลและการจัดการเงินที่รับไว้ (เช่น คืนลูกค้าแล้ว / โอนไปใบวางบิลใหม่):`,
         "",
       );
       if (r === null) return;
       reason = r.trim();
-    }
+    } else if (confirmText && !await appConfirm(confirmText)) return;
     setError(null);
     try {
       await (mut === voidMut ? voidMut.mutateAsync({ billingId, reason }) : sendMut.mutateAsync({ billingId }));
@@ -219,7 +221,7 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
               style={{ marginLeft: "0.375rem" }}
               disabled={linkMut.isPending}
               onClick={async () => {
-                if (!window.confirm(`ผูกใบกำกับภาษี ${c.docNumber} กับใบวางบิล ${header.docNumber}?\nยืนยันเมื่อเป็นการขายรายการเดียวกันเท่านั้น`)) return;
+                if (!await appConfirm(`ผูกใบกำกับภาษี ${c.docNumber} กับใบวางบิล ${header.docNumber}?\nยืนยันเมื่อเป็นการขายรายการเดียวกันเท่านั้น`)) return;
                 setError(null);
                 try {
                   await linkMut.mutateAsync({ taxInvoiceId: c.taxInvoiceId, billingId });

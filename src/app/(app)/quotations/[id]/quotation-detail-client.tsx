@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -68,7 +70,7 @@ export function QuotationDetailClient({
       | typeof voidMut,
     confirmText?: string
   ) => {
-    if (confirmText && !confirm(confirmText)) return;
+    if (confirmText && !await appConfirm(confirmText)) return;
     setError(null);
     try {
       await mut.mutateAsync({ quotationId });

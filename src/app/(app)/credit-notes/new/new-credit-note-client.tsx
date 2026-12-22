@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 // SALE-02: ฟอร์มออกใบลดหนี้/ใบเพิ่มหนี้ — กรอก "มูลค่าที่ถูกต้อง (ก่อน VAT)" ระบบคิดผลต่าง + VAT ของผลต่าง
 // พรีวิว = ค่าที่บันทึก (ใช้ computeNote ชุดเดียวกับ server)
 import { useMemo, useState } from "react";
@@ -67,7 +69,9 @@ export function NewCreditNoteClient({
     }
     if (!reasonCode) return setError("กรุณาเลือกเหตุ");
     if (reason.trim().length < 3) return setError("กรุณาอธิบายเหตุ (จะพิมพ์บนเอกสาร)");
-    if (!window.confirm(`ออก${NOTE_TITLE[kind]} ผลต่าง ${formatTHB(calc.diff)} บาท + VAT ${formatTHB(calc.vat)} บาท?\nออกแล้วแก้ไม่ได้ (ยกเลิกได้ — เลขที่ไม่กลับมาใช้)`)) return;
+    if (!await appConfirm(`ออก${NOTE_TITLE[kind]} ผลต่าง ${formatTHB(calc.diff)} บาท + VAT ${formatTHB(calc.vat)} บาท?\nออกแล้วแก้ไม่ได้ (ยกเลิกได้ — เลขที่ไม่กลับมาใช้)`)) return;
+    // เปิดแท็บก่อน await — browser บล็อก window.open หลัง async แบบเงียบ
+    const win = window.open("about:blank", "_blank");
     try {
       const res = await createMut.mutateAsync({
         kind,
@@ -79,10 +83,12 @@ export function NewCreditNoteClient({
         reason: reason.trim(),
         description: description.trim() || undefined,
       });
-      if (res.warning) alert(`⚠️ ${res.warning}`);
-      window.open(`/documents/credit-note/${res.noteId}`, "_blank", "noopener");
+      if (res.warning) void appAlert(`⚠️ ${res.warning}`);
+      if (win) win.location.href = `/documents/credit-note/${res.noteId}`;
+      else window.open(`/documents/credit-note/${res.noteId}`, "_blank", "noopener");
       router.push("/credit-notes");
     } catch (e) {
+      win?.close();
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };

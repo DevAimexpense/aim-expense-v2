@@ -15,6 +15,7 @@
 // ===========================================
 
 "use client";
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 
 import { useEffect, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc/client";
@@ -48,11 +49,11 @@ export function PermissionsClient({ orgName }: { orgName: string }) {
   const listQuery = trpc.user.listPermissions.useQuery();
   const updateMut = trpc.user.updatePermission.useMutation({
     onSuccess: () => utils.user.listPermissions.invalidate(),
-    onError: (err) => alert(err.message),
+    onError: (err) => void appAlert(err.message),
   });
   const resetMut = trpc.user.resetPermissions.useMutation({
     onSuccess: () => utils.user.listPermissions.invalidate(),
-    onError: (err) => alert(err.message),
+    onError: (err) => void appAlert(err.message),
   });
 
   const members = listQuery.data?.members ?? [];
@@ -340,9 +341,9 @@ export function PermissionsClient({ orgName }: { orgName: string }) {
                     value,
                   })
                 }
-                onReset={() => {
+                onReset={async () => {
                   if (
-                    !confirm(
+                    !await appConfirm(
                       `รีเซ็ตสิทธิ์ของ ${selected.displayName} กลับเป็น default ของ ${
                         ROLE_LABEL[selected.role].label
                       }?`

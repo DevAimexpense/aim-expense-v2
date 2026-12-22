@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { roundMoney } from "@/lib/money";
 import { useEffect, useMemo, useState } from "react";
 import { todayBangkok } from "@/lib/utils/date";
@@ -369,12 +371,12 @@ export function PaymentModal({
         paymentId = payment.paymentId;
         // CTRL-04: แก้ยอด/ผู้รับเงิน/บัญชี/ประเภทเอกสาร หลังอนุมัติ → กลับไปรออนุมัติ
         if (res.requiresReapproval) {
-          alert("แก้ไขสาระสำคัญของรายการที่อนุมัติแล้ว — รายการกลับไป \"รออนุมัติ\" ให้ผู้อนุมัติตรวจอีกครั้ง\n(อนุมัติแล้วจะคืนสถานะเดิม เช่น จ่ายแล้ว)");
+          void appAlert("แก้ไขสาระสำคัญของรายการที่อนุมัติแล้ว — รายการกลับไป \"รออนุมัติ\" ให้ผู้อนุมัติตรวจอีกครั้ง\n(อนุมัติแล้วจะคืนสถานะเดิม เช่น จ่ายแล้ว)");
         }
       } else {
         const result = await createMut.mutateAsync(data);
         paymentId = result.paymentId;
-        if (result.duplicateWarning) alert(result.duplicateWarning); // PUR-06
+        if (result.duplicateWarning) void appAlert(result.duplicateWarning); // PUR-06
       }
 
       onSuccess();
@@ -387,7 +389,7 @@ export function PaymentModal({
 
   const handleDelete = async () => {
     if (!isEdit) return;
-    if (!confirm(`ลบรายการจ่ายนี้ใช่หรือไม่?`)) return;
+    if (!await appConfirm(`ลบรายการจ่ายนี้ใช่หรือไม่?`)) return;
     try {
       await deleteMut.mutateAsync({ paymentId: payment.paymentId });
       utils.payment.list.invalidate();

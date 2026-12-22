@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { trpc } from "@/lib/trpc/client";
@@ -316,7 +318,7 @@ export default function PaymentPrepPage() {
     const selectedItems = filteredPayments.filter((p) => selected.has(p.paymentId));
     const firstDate = selectedItems[0]?.paymentDate;
     if (
-      !confirm(
+      !await appConfirm(
         `ยืนยันว่าได้จ่าย ${ids.length} รายการ ยอด ฿${formatNumber(
           selectedTotal
         )} แล้ว?`
@@ -345,7 +347,7 @@ export default function PaymentPrepPage() {
       setSelected(new Set());
       utils.payment.list.invalidate();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+      void appAlert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };
 

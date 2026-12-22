@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -66,7 +68,7 @@ export function CustomersClient() {
 
   const handleRevoke = async (orgId: string, orgName: string, kind: string) => {
     const effect = kind === "วางบิล/โอน" ? " → ลดเป็นแผนฟรีทันที ไม่รอสิ้นรอบที่จ่ายไว้" : "";
-    if (!window.confirm(`ยกเลิกสิทธิ์${kind}ของ "${orgName}" ทันที${effect}?`)) return;
+    if (!await appConfirm(`ยกเลิกสิทธิ์${kind}ของ "${orgName}" ทันที${effect}?`)) return;
     setError(null);
     setNotice(null);
     try {

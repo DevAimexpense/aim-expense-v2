@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
@@ -96,7 +98,7 @@ export function OrgDetailClient({ orgId }: { orgId: string }) {
 
   const handleRevoke = async () => {
     if (
-      !window.confirm(
+      !await appConfirm(
         d.inTrial
           ? `ยกเลิกสิทธิ์ใช้ฟรีชั่วคราวของ "${d.orgName}" ทันที?`
           : d.lifetime

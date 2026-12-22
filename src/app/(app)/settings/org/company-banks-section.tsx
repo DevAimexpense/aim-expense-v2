@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 import SearchableSelect, { type SearchableSelectOption } from "@/components/searchable-select";
@@ -220,7 +222,7 @@ function CompanyBankModal({
 
   const handleDelete = async () => {
     if (!isEdit) return;
-    if (!confirm(`ลบบัญชี ${bank.bankName} ${bank.accountNumber} ใช่หรือไม่?`)) return;
+    if (!await appConfirm(`ลบบัญชี ${bank.bankName} ${bank.accountNumber} ใช่หรือไม่?`)) return;
     setError(null);
     try {
       await deleteMut.mutateAsync({ companyBankId: bank.companyBankId });

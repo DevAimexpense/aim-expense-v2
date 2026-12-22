@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc/client";
 
@@ -254,7 +256,7 @@ function PayeeModal({
 
   const handleDelete = async () => {
     if (!isEdit) return;
-    if (!confirm(`ลบ "${payee.payeeName}" ใช่หรือไม่?`)) return;
+    if (!await appConfirm(`ลบ "${payee.payeeName}" ใช่หรือไม่?`)) return;
     setError(null);
     try {
       await deleteMut.mutateAsync({ payeeId: payee.payeeId });

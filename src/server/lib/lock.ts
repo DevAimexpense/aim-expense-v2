@@ -61,3 +61,15 @@ export async function withLock<T>(
     }
   }
 }
+
+/**
+ * RC-03: ถือหลาย lock ซ้อนกันตามลำดับที่ส่งมา (ผู้เรียกทุกที่ต้องเรียงลำดับ key แบบเดียวกัน กันรอกันเอง)
+ * ไม่มี key = เรียก fn ตรง ๆ
+ */
+export function withLocks<T>(
+  keys: string[],
+  fn: () => Promise<T>,
+  opts: { ttlMs?: number; waitMs?: number } = {},
+): Promise<T> {
+  return keys.reduceRight<() => Promise<T>>((inner, key) => () => withLock(key, inner, opts), fn)();
+}

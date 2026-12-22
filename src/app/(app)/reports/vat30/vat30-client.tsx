@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm } from "@/components/ui/app-dialog";
 import { useState } from "react";
 import Link from "next/link";
 import { yearMonthBangkok, formatDate } from "@/lib/utils/date";
@@ -37,7 +39,7 @@ export function Vat30Client({ orgName }: { orgName: string }) {
 
   // SALE-01c/01d: ผูกใบกำกับที่ออกแยกไว้กับใบเสร็จ/ใบวางบิล → ภาษีขายนับครั้งเดียว
   const handleLink = async (taxInvoiceId: string, tiNo: string, billingId: string, docNo: string) => {
-    if (!window.confirm(`ผูกใบกำกับภาษี ${tiNo} กับ ${docNo}?\nยืนยันเมื่อเป็นการขายรายการเดียวกันเท่านั้น — ภาษีขายจะนับที่ใบกำกับครั้งเดียว`)) return;
+    if (!await appConfirm(`ผูกใบกำกับภาษี ${tiNo} กับ ${docNo}?\nยืนยันเมื่อเป็นการขายรายการเดียวกันเท่านั้น — ภาษีขายจะนับที่ใบกำกับครั้งเดียว`)) return;
     setLinkError(null);
     try {
       await linkMut.mutateAsync({ taxInvoiceId, billingId });

@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
@@ -101,12 +103,12 @@ export function QuotationsClient() {
   const allChecked = rows.length > 0 && selected.size === rows.length;
   const someChecked = selected.size > 0 && selected.size < rows.length;
 
-  const downloadSelected = () => {
+  const downloadSelected = async () => {
     const ids = Array.from(selected);
     if (ids.length === 0) return;
     if (ids.length > 10) {
       if (
-        !confirm(
+        !await appConfirm(
           `เลือกไว้ ${ids.length} รายการ — browser อาจ block popup. ดำเนินการต่อไหม?`
         )
       ) {
@@ -120,7 +122,7 @@ export function QuotationsClient() {
       if (!w) blocked++;
     });
     if (blocked > 0) {
-      alert(
+      void appAlert(
         `Browser block popup ${blocked} รายการ — กรุณาอนุญาต popup จาก site นี้แล้วลองอีกครั้ง`
       );
     }

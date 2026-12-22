@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appConfirm, appAlert } from "@/components/ui/app-dialog";
 import { trpc } from "@/lib/trpc/client";
 import { formatDate } from "@/lib/utils/date";
 
@@ -10,12 +12,12 @@ export default function LineGroupsPage() {
   const groups = listQuery.data || [];
 
   const handleUnbind = async (id: string, name: string | null) => {
-    if (!confirm(`ยกเลิกการเชื่อมกลุ่ม${name ? ` "${name}"` : ""} ใช่หรือไม่?`)) return;
+    if (!await appConfirm(`ยกเลิกการเชื่อมกลุ่ม${name ? ` "${name}"` : ""} ใช่หรือไม่?`)) return;
     try {
       await unbindMut.mutateAsync({ id });
       utils.lineGroup.list.invalidate();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+      void appAlert(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     }
   };
 

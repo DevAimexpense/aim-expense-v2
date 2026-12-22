@@ -1,5 +1,7 @@
 "use client";
 
+
+import { appPrompt } from "@/components/ui/app-dialog";
 import { isSavedFor } from "@/lib/pdf-version";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -111,12 +113,16 @@ export function ReceiptsClient() {
   const handleIssue = async (billingId: string) => {
     setError(null);
     setIssuingId(billingId);
+    // เปิดแท็บก่อน await — browser (Safari/iPad, Chrome เมื่อบันทึกนาน) บล็อก window.open หลัง async แบบเงียบ
+    const win = window.open("about:blank", "_blank");
     try {
       await issueMut.mutateAsync({ billingId });
       utils.billing.list.invalidate();
       utils.billing.getById.invalidate({ billingId });
-      window.open(`/documents/receipt/${billingId}`, "_blank", "noopener");
+      if (win) win.location.href = `/documents/receipt/${billingId}`;
+      else window.open(`/documents/receipt/${billingId}`, "_blank", "noopener");
     } catch (e) {
+      win?.close();
       setError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     } finally {
       setIssuingId(null);
@@ -145,7 +151,7 @@ export function ReceiptsClient() {
 
   // SALE-19: ใบเสร็จที่ออกจากใบวางบิล — ยกเลิกเพื่อแก้ใบวางบิลแล้วออกใบเสร็จใหม่ (การรับเงินยังอยู่)
   const handleVoidBillingReceipt = async (billingId: string, receiptNumber: string, billingNo: string) => {
-    const reason = window.prompt(
+    const reason = await appPrompt(
       `ยกเลิกใบเสร็จรับเงิน ${receiptNumber} (ของใบวางบิล ${billingNo})\n` +
         `เลขที่นี้จะถูกเก็บเป็น "ยกเลิก" ไม่นำกลับมาใช้ · การรับเงินยังอยู่ — แก้ใบวางบิลแล้วออกใบเสร็จใหม่ได้\n\nเหตุผลการยกเลิก (จำเป็น):`,
       "",
@@ -169,7 +175,7 @@ export function ReceiptsClient() {
 
   const handleVoid = async (billingId: string, receiptNumber: string, hasVat: boolean) => {
     // SALE-01b: ใบที่มี VAT (ใบเสร็จ/ใบกำกับ หรือมีใบกำกับคู่) ต้องระบุเหตุผล — ใบกำกับคู่ถูกยกเลิกพร้อมกัน
-    const reason = window.prompt(
+    const reason = await appPrompt(
       hasVat
         ? `ยกเลิกใบเสร็จรับเงิน ${receiptNumber}\nถ้ามีใบกำกับภาษีคู่ จะถูกยกเลิกพร้อมกัน · เลขที่จะไม่ถูกนำกลับมาใช้\n\nเหตุผลการยกเลิก (จำเป็น):`
         : `ยกเลิกใบเสร็จรับเงิน ${receiptNumber}? (เลขที่นี้จะไม่ถูกนำกลับมาใช้)\n\nเหตุผลการยกเลิก:`,
@@ -221,16 +227,21 @@ export function ReceiptsClient() {
         onSelect: () => handleIssueTi(b.billingId),
       });
     }
-    if (b.docKind === "receipt" && !isVoid && b.taxDocMode !== "combined") {
+    // RC-RESET (Pim 22/12/2569): เป็นเอกสารภาษีแล้ว (โหมดรวม / มีใบกำกับคู่ออกเลขแล้ว) → รีเซ็ตเพื่อแก้ไข ใช้เลขเดิม
+    const taxLocked = b.taxDocMode === "combined" || issuedTiBySource.has(b.billingId);
+    if (b.docKind === "receipt" && !isVoid && !taxLocked) {
       items.push({ key: "edit", icon: "✏️", label: "แก้ไข", href: `/receipts/${b.billingId}/edit` });
     }
-    if (b.docKind === "receipt" && !isVoid && b.taxDocMode === "combined") {
+    if (b.docKind === "receipt" && !isVoid && taxLocked) {
       items.push({
         key: "edit",
-        icon: "✏️",
-        label: "แก้ไข",
-        disabledReason: "ใบเสร็จรับเงิน/ใบกำกับภาษี แก้ไม่ได้ — ออกใบลด/เพิ่มหนี้ หรือยกเลิกแล้วออกใหม่",
+        icon: "🔄",
+        label: "รีเซ็ตเพื่อแก้ไข",
+        hint: "แก้แล้วออกใหม่ ใช้เลขเดิม",
+        href: `/receipts/${b.billingId}/edit`,
       });
+    }
+    if (b.docKind === "receipt" && !isVoid && b.taxDocMode === "combined") {
       items.push({
         key: "cn",
         icon: "↩️",
