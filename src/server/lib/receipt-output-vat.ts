@@ -8,6 +8,8 @@
 //   - ใบเสร็จที่ยกเลิก / ไม่มี VAT → ไม่นับ
 // ===========================================
 
+import { receiptResetSummaryText } from "@/lib/doc-reset-text";
+
 type Row = Record<string, string>;
 
 export type ReceiptOutputVatRow = {
@@ -223,10 +225,8 @@ export function receiptResetInfo(
 
 /** RC-RESET: ข้อความบอกผู้ใช้ว่าบันทึกแล้วจะเกิดอะไร (หน้าแก้ไข / เมนู) */
 export function receiptResetSummary(receipt: Row, pairedTi: Row | null): string {
-  const no = receipt.ReceiptNumber || receipt.DocNumber || "";
-  return pairedTi
-    ? `บันทึกแล้วจะออกใบเสร็จ ${no} และใบกำกับภาษีคู่ ${pairedTi.DocNumber} ใหม่ด้วยเลขเดิม`
-    : `บันทึกแล้วจะออกใบเสร็จรับเงิน/ใบกำกับภาษี ${no} ใหม่ด้วยเลขเดิม`;
+  // RESET-POPUP: ข้อความเดียวกับ popup ที่หน้ารายการ
+  return receiptResetSummaryText(receipt.ReceiptNumber || receipt.DocNumber || "", pairedTi ? pairedTi.DocNumber || "" : null);
 }
 
 /** SALE-13: ใบเสร็จออกตรงที่แก้ไม่ได้แล้ว — คืนข้อความเหตุผล หรือ null = แก้ได้ */

@@ -9,6 +9,8 @@ import { trpc } from "@/lib/trpc/client";
 import { ensureSalesDocSaved } from "@/lib/utils/auto-gen-doc";
 import { TaxInvoiceStatusBadge } from "../tax-invoices-client";
 import { RecordTaxInvoicePaymentModal } from "./payment-modal";
+import { useResetToEdit } from "@/components/documents/reset-to-edit";
+import { taxInvoiceResetSummaryText } from "@/lib/doc-reset-text";
 import { formatDate, formatDateTime } from "@/lib/utils/date";
 
 const formatTHB = (n: number) =>
@@ -48,6 +50,7 @@ export function TaxInvoiceDetailClient({
   const [showVoidModal, setShowVoidModal] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const resetToEdit = useResetToEdit(); // RESET-POPUP: กรอกเหตุผลใน popup แล้วไปหน้าแก้ไข
 
   const refresh = () => {
     utils.taxInvoice.getById.invalidate({ taxInvoiceId });
@@ -261,13 +264,20 @@ export function TaxInvoiceDetailClient({
                 🔄 รีเซ็ตเพื่อแก้ไข
               </button>
             ) : (
-              <Link
-                href={`/tax-invoices/${taxInvoiceId}/edit`}
+              <button
+                type="button"
+                onClick={() =>
+                  resetToEdit.open({
+                    docLabel: `ใบกำกับภาษี ${header.docNumber}`,
+                    summary: taxInvoiceResetSummaryText(header.docNumber),
+                    editHref: `/tax-invoices/${taxInvoiceId}/edit`,
+                  })
+                }
                 className="app-btn app-btn-secondary"
                 title="แก้แล้วบันทึก = ออกใหม่ด้วยเลขเดิม"
               >
                 🔄 รีเซ็ตเพื่อแก้ไข
-              </Link>
+              </button>
             )}
             <a
               href={`/documents/tax-invoice/${taxInvoiceId}`}
@@ -739,6 +749,8 @@ export function TaxInvoiceDetailClient({
           </div>
         </div>
       )}
+
+      {resetToEdit.dialog}
 
       {/* Payment modal */}
       {showPaymentModal && (

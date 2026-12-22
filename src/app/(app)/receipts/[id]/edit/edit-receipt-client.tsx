@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { ResetReasonGate, useResetReason } from "@/components/documents/reset-to-edit";
 import { trpc } from "@/lib/trpc/client";
 import {
   NewBillingClient,
@@ -28,8 +28,8 @@ function Blocked({ icon, title, desc }: { icon: string; title: string; desc?: st
 export function EditReceiptClient({ billingId }: { billingId: string }) {
   const detail = trpc.billing.getById.useQuery({ billingId });
   // RC-RESET: ใบที่เป็นเอกสารภาษีแล้ว ต้องระบุเหตุผลก่อนเข้าแก้ไข (บันทึก = ออกใหม่ด้วยเลขเดิม)
-  const [reasonDraft, setReasonDraft] = useState("");
-  const [resetReason, setResetReason] = useState<string | null>(null);
+  const reasonGate = useResetReason(`/receipts/${billingId}/edit`);
+  const { reason: resetReason, setReason: setResetReason } = reasonGate;
 
   if (detail.isLoading) {
     return <div className="app-page">กำลังโหลด...</div>;
@@ -66,46 +66,20 @@ export function EditReceiptClient({ billingId }: { billingId: string }) {
   if (reset?.locked && reset.blockReason) {
     return <Blocked icon="🔒" title="รีเซ็ตเพื่อแก้ไขไม่ได้" desc={reset.blockReason} />;
   }
+  // RESET-POPUP: เหตุผลมาจาก popup ที่กด "รีเซ็ตเพื่อแก้ไข" · เปิดหน้านี้ตรง ๆ → ถาม popup เดียวกันก่อน
+  if (reset?.locked && !reasonGate.ready) {
+    return <div className="app-page">กำลังโหลด...</div>;
+  }
   if (reset?.locked && resetReason === null) {
-    const ok = reasonDraft.trim().length >= 3;
     return (
-      <div className="app-page">
-        <div className="app-card" style={{ maxWidth: 560 }}>
-          <h1 className="app-page-title" style={{ marginBottom: "0.5rem" }}>
-            🔄 รีเซ็ตเพื่อแก้ไข {header.receiptNumber || header.docNumber}
-          </h1>
-          <p style={{ fontSize: "0.875rem", color: "#475569", marginBottom: "0.75rem" }}>
-            {header.taxDocMode === "combined" ? "ใบนี้เป็นใบเสร็จรับเงิน/ใบกำกับภาษีที่ออกแล้ว" : `ใบนี้มีใบกำกับภาษีคู่ ${reset.pairedTiNumber} ที่ออกแล้ว`}{" "}
-            — {reset.summary} วันที่ต้องอยู่ในเดือนเดิม ถ้าออกจากหน้าแก้ไขโดยไม่บันทึก เอกสารเดิมจะไม่เปลี่ยน
-          </p>
-          <label className="app-label" htmlFor="reset-reason">
-            เหตุผลที่แก้ไข <span style={{ color: "#dc2626" }}>*</span>
-          </label>
-          <textarea
-            id="reset-reason"
-            className="app-textarea"
-            rows={3}
-            maxLength={500}
-            value={reasonDraft}
-            onChange={(e) => setReasonDraft(e.target.value)}
-            placeholder="เช่น ชื่อลูกค้าผิด / ราคาผิด"
-            autoFocus
-          />
-          <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", justifyContent: "flex-end" }}>
-            <Link href="/receipts" className="app-btn app-btn-secondary">
-              ยกเลิก
-            </Link>
-            <button
-              type="button"
-              className="app-btn app-btn-primary"
-              disabled={!ok}
-              onClick={() => setResetReason(reasonDraft.trim())}
-            >
-              ไปแก้ไข
-            </button>
-          </div>
-        </div>
-      </div>
+      <ResetReasonGate
+        target={{
+          docLabel: `${header.taxDocMode === "combined" ? "ใบเสร็จรับเงิน/ใบกำกับภาษี" : "ใบเสร็จรับเงิน"} ${header.receiptNumber || header.docNumber}`,
+          summary: reset.summary,
+        }}
+        cancelHref="/receipts"
+        onConfirm={setResetReason}
+      />
     );
   }
 

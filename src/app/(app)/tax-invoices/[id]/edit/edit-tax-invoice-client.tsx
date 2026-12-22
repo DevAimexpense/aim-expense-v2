@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { ResetReasonGate, useResetReason } from "@/components/documents/reset-to-edit";
+import { taxInvoiceResetSummaryText } from "@/lib/doc-reset-text";
 import { trpc } from "@/lib/trpc/client";
 import {
   NewTaxInvoiceClient,
@@ -34,8 +35,8 @@ export function EditTaxInvoiceClient({
   // TI-PAY-01: ร่างค้างที่มาจากใบวางบิล — ใบวางบิลรับเงินไปแล้ว (ข้อมูลเก่า) ห้ามเปิดช่องรับชำระซ้ำ
   const srcBillingId = detail.data?.header.status === "draft" ? detail.data.header.sourceBillingId : "";
   const srcBilling = trpc.billing.getById.useQuery({ billingId: srcBillingId }, { enabled: !!srcBillingId });
-  const [reasonDraft, setReasonDraft] = useState("");
-  const [resetReason, setResetReason] = useState<string | null>(null);
+  const reasonGate = useResetReason(`/tax-invoices/${taxInvoiceId}/edit`);
+  const { reason: resetReason, setReason: setResetReason } = reasonGate;
 
   if (detail.isLoading) {
     return <div className="app-page">กำลังโหลด...</div>;
@@ -71,52 +72,17 @@ export function EditTaxInvoiceClient({
       />
     );
   }
+  // RESET-POPUP: เหตุผลมาจาก popup ที่กด "รีเซ็ตเพื่อแก้ไข" · เปิดหน้านี้ตรง ๆ → ถาม popup เดียวกันก่อน
+  if (issued && !reasonGate.ready) {
+    return <div className="app-page">กำลังโหลด...</div>;
+  }
   if (issued && resetReason === null) {
-    const ok = reasonDraft.trim().length >= 3;
     return (
-      <div className="app-page">
-        <div className="app-card" style={{ maxWidth: 560 }}>
-          <h1 className="app-page-title" style={{ marginBottom: "0.5rem" }}>
-            🔄 รีเซ็ตเพื่อแก้ไข {header.docNumber}
-          </h1>
-          <p style={{ fontSize: "0.875rem", color: "#475569", marginBottom: "0.75rem" }}>
-            แก้แล้วกดบันทึก = ออกใบใหม่ด้วยเลขเดิม {header.docNumber} ทันที วันที่ต้องอยู่ในเดือนเดิม ·
-            ถ้าออกจากหน้าแก้ไขโดยไม่บันทึก เอกสารเดิมจะไม่เปลี่ยน · ถ้าส่งใบเดิมให้ลูกค้าไปแล้ว อย่าลืมส่งฉบับที่แก้ให้ลูกค้าด้วย
-          </p>
-          <label className="app-label" htmlFor="reset-reason">
-            เหตุผลที่แก้ไข <span style={{ color: "#dc2626" }}>*</span>
-          </label>
-          <textarea
-            id="reset-reason"
-            className="app-textarea"
-            rows={3}
-            maxLength={500}
-            value={reasonDraft}
-            onChange={(e) => setReasonDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && ok) {
-                e.preventDefault();
-                setResetReason(reasonDraft.trim());
-              }
-            }}
-            placeholder="เช่น ชื่อลูกค้าผิด / ราคาผิด"
-            autoFocus
-          />
-          <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", justifyContent: "flex-end" }}>
-            <Link href={`/tax-invoices/${taxInvoiceId}`} className="app-btn app-btn-secondary">
-              ยกเลิก
-            </Link>
-            <button
-              type="button"
-              className="app-btn app-btn-primary"
-              disabled={!ok}
-              onClick={() => setResetReason(reasonDraft.trim())}
-            >
-              ไปแก้ไข
-            </button>
-          </div>
-        </div>
-      </div>
+      <ResetReasonGate
+        target={{ docLabel: `ใบกำกับภาษี ${header.docNumber}`, summary: taxInvoiceResetSummaryText(header.docNumber) }}
+        cancelHref={`/tax-invoices/${taxInvoiceId}`}
+        onConfirm={setResetReason}
+      />
     );
   }
 

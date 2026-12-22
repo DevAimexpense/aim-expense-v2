@@ -4,6 +4,8 @@
 import { appConfirm } from "@/components/ui/app-dialog";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useMemo, useState } from "react";
+import { useResetToEdit } from "@/components/documents/reset-to-edit";
+import { taxInvoiceResetSummaryText } from "@/lib/doc-reset-text";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
@@ -109,6 +111,7 @@ export function TaxInvoicesClient() {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<Dialog>(null);
+  const resetToEdit = useResetToEdit();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -252,7 +255,13 @@ export function TaxInvoicesClient() {
         label: "รีเซ็ตเพื่อแก้ไข",
         hint: "แก้แล้วบันทึก = ออกใหม่ด้วยเลขเดิม",
         disabledReason: r.resetBlockReason || (r.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : undefined),
-        href: `/tax-invoices/${r.taxInvoiceId}/edit`,
+        // RESET-POPUP: กรอกเหตุผลใน popup ก่อน แล้วไปหน้าแก้ไข
+        onSelect: () =>
+          resetToEdit.open({
+            docLabel: `ใบกำกับภาษี ${r.docNumber}`,
+            summary: taxInvoiceResetSummaryText(r.docNumber),
+            editHref: `/tax-invoices/${r.taxInvoiceId}/edit`,
+          }),
       },
       { key: "d", divider: true },
       { key: "void", icon: "⛔", label: "ยกเลิกใบกำกับภาษี", danger: true, onSelect: () => openDialog({ kind: "void", row: r }) },
@@ -526,6 +535,7 @@ export function TaxInvoicesClient() {
         </>
       )}
 
+      {resetToEdit.dialog}
       {dialog?.kind === "void" && (
         <ReasonDialog
           title={`ยกเลิกใบกำกับภาษี ${dialog.row.docNumber}`}

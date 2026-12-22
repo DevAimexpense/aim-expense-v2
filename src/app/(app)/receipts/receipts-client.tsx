@@ -5,6 +5,8 @@ import { appPrompt } from "@/components/ui/app-dialog";
 import { isSavedFor } from "@/lib/pdf-version";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useResetToEdit } from "@/components/documents/reset-to-edit";
+import { receiptResetSummaryText } from "@/lib/doc-reset-text";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import { ensureSalesDocSaved, isDriveAccessProblem } from "@/lib/utils/auto-gen-doc";
@@ -37,6 +39,7 @@ export function ReceiptsClient() {
       .map((t) => [t.sourceBillingId, t.docNumber] as const),
   );
   const [error, setError] = useState<string | null>(null);
+  const resetToEdit = useResetToEdit(); // RESET-POPUP
   // BULK-01: เลือกใบเสร็จที่ออกแล้วเพื่อดาวน์โหลดหลายใบ
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
@@ -238,7 +241,15 @@ export function ReceiptsClient() {
         icon: "🔄",
         label: "รีเซ็ตเพื่อแก้ไข",
         hint: "แก้แล้วออกใหม่ ใช้เลขเดิม",
-        href: `/receipts/${b.billingId}/edit`,
+        // RESET-POPUP: กรอกเหตุผลใน popup ก่อน แล้วไปหน้าแก้ไข
+        onSelect: () => {
+          const no = b.receiptNumber || b.docNumber;
+          resetToEdit.open({
+            docLabel: `${b.taxDocMode === "combined" ? "ใบเสร็จรับเงิน/ใบกำกับภาษี" : "ใบเสร็จรับเงิน"} ${no}`,
+            summary: receiptResetSummaryText(no, issuedTiBySource.get(b.billingId) || null),
+            editHref: `/receipts/${b.billingId}/edit`,
+          });
+        },
       });
     }
     if (b.docKind === "receipt" && !isVoid && b.taxDocMode === "combined") {
@@ -518,6 +529,7 @@ export function ReceiptsClient() {
           <Pager {...paged} />
         </div>
       </div>
+      {resetToEdit.dialog}
     </div>
   );
 }
