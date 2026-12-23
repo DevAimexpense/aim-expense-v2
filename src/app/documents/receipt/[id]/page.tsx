@@ -5,6 +5,7 @@
 // ใช้ window.print() ของ browser
 // ===========================================
 
+import { readDocColor } from "@/lib/doc-color";
 import { printedPreparerName } from "@/server/lib/preparer-name";
 import { printedVersion } from "@/lib/pdf-version";
 import { notFound, redirect } from "next/navigation";
@@ -13,6 +14,7 @@ import { getOrgContext } from "@/lib/auth/middleware";
 import { getSheetsService, ensureTabsCached } from "@/server/lib/sheets-context";
 import { SHEET_TABS } from "@/server/services/google-sheets.service";
 import { prisma } from "@/lib/prisma";
+import { customerBranchText, issuerBranchText, orgBranchFallback } from "@/lib/branch-label";
 import { isDocInScope } from "@/server/lib/doc-scope";
 import { BillingDocument } from "../../billing/[id]/document";
 
@@ -41,6 +43,7 @@ export default async function ReceiptDocumentPage({
     prisma.organization.findUnique({
       where: { id: orgCtx.orgId },
       select: {
+        settings: true, // DOC-COLOR
         name: true,
         entityType: true,
         taxId: true,
@@ -107,14 +110,15 @@ export default async function ReceiptDocumentPage({
         taxId: org.taxId,
         address: header.IssuerAddressSnapshot || org.address || "",
         phone: org.phone || "",
+        // BRANCH-NAME: "(สำนักงานใหญ่)" / "(สาขาที่ 00001 คลองเตย)" ต่อท้ายชื่อ · บุคคลธรรมดาไม่มีสาขา
         branchInfo:
-          header.IssuerBranchSnapshot ||
-          (org.branchType === "Branch" && org.branchNumber
-            ? `สาขา ${org.branchNumber}`
-            : "สำนักงานใหญ่"),
+          org.entityType === "personal"
+            ? ""
+            : issuerBranchText(header.IssuerBranchSnapshot) || orgBranchFallback(org),
         logoUrl: org.logoUrl,
         signatureUrl: org.signatureUrl,
         signatoryName: org.signatoryName,
+        docColor: readDocColor(org.settings), // DOC-COLOR
       }}
       header={{
         docNumber: header.DocNumber,
@@ -124,7 +128,7 @@ export default async function ReceiptDocumentPage({
         customerName: header.CustomerNameSnapshot,
         customerTaxId: header.CustomerTaxIdSnapshot,
         customerAddress: header.CustomerAddressSnapshot,
-        customerBranch: header.CustomerBranchSnapshot || "", // SALE-22
+        customerBranch: customerBranchText(header.CustomerTaxIdSnapshot, header.CustomerBranchSnapshot, header.CustomerBranchNameSnapshot), // BRANCH-NAME: ข้อความพร้อมพิมพ์ // SALE-22
         projectName: header.ProjectName || "",
         subtotal: parseFloat(header.Subtotal) || 0,
         discountAmount: parseFloat(header.DiscountAmount) || 0,
@@ -146,6 +150,7 @@ export default async function ReceiptDocumentPage({
         grandTotal: parseFloat(header.GrandTotal) || 0,
         amountReceivable: parseFloat(header.AmountReceivable) || 0,
         paidAmount: parseFloat(header.PaidAmount) || 0,
+        paymentMethod: header.PaymentMethod || "", // PAY-BOX
         notes: header.Notes || "",
         terms: header.Terms || "",
         preparedBy: preparer, // NAME-03: ชื่อบนเอกสารล่าสุดของคนออก
@@ -154,6 +159,7 @@ export default async function ReceiptDocumentPage({
         lineNumber: parseInt(l.LineNumber, 10) || 0,
         description: l.Description || "",
         quantity: parseFloat(l.Quantity) || 0,
+        unit: l.Unit || "", // UNIT-01
         unitPrice: parseFloat(l.UnitPrice) || 0,
         discountPercent: parseFloat(l.DiscountPercent) || 0,
         lineTotal: parseFloat(l.LineTotal) || 0,

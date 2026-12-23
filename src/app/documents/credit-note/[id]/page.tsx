@@ -2,6 +2,7 @@
 // /documents/credit-note/[id] — ใบลดหนี้ / ใบเพิ่มหนี้ พิมพ์ได้ (SALE-02 · ม.86/9-10)
 // ===========================================
 
+import { readDocColor } from "@/lib/doc-color";
 import { printedPreparerName } from "@/server/lib/preparer-name";
 import { printedVersion } from "@/lib/pdf-version";
 import { notFound, redirect } from "next/navigation";
@@ -11,6 +12,7 @@ import { requireCompanyOrg } from "@/lib/auth/require-plan";
 import { getSheetsService, ensureTabsCached } from "@/server/lib/sheets-context";
 import { SHEET_TABS } from "@/server/services/google-sheets.service";
 import { prisma } from "@/lib/prisma";
+import { customerBranchText, issuerBranchText, orgBranchFallback } from "@/lib/branch-label";
 import { isDocInScope } from "@/server/lib/doc-scope";
 import { noteReasonLabel } from "@/lib/credit-note";
 import { CreditNoteDocument } from "./document";
@@ -38,10 +40,12 @@ export default async function CreditNoteDocumentPage({ params }: { params: { id:
     prisma.organization.findUnique({
       where: { id: orgCtx.orgId },
       select: {
+        settings: true, // DOC-COLOR
         name: true,
         taxId: true,
         address: true,
         phone: true,
+        entityType: true,
         branchType: true,
         branchNumber: true,
         logoUrl: true,
@@ -79,14 +83,15 @@ export default async function CreditNoteDocumentPage({ params }: { params: { id:
         taxId: org.taxId,
         address: note.IssuerAddressSnapshot || org.address || "",
         phone: org.phone || "",
+        // BRANCH-NAME: "(สำนักงานใหญ่)" / "(สาขาที่ 00001 คลองเตย)" ต่อท้ายชื่อ · บุคคลธรรมดาไม่มีสาขา
         branchInfo:
-          note.IssuerBranchSnapshot ||
-          (org.branchType === "Branch" && org.branchNumber
-            ? `สาขา ${org.branchNumber.padStart(5, "0")}`
-            : "สำนักงานใหญ่ (00000)"),
+          org.entityType === "personal"
+            ? ""
+            : issuerBranchText(note.IssuerBranchSnapshot) || orgBranchFallback(org),
         logoUrl: org.logoUrl,
         signatureUrl: org.signatureUrl,
         signatoryName: org.signatoryName,
+        docColor: readDocColor(org.settings), // DOC-COLOR
       }}
       note={{
         kind,
@@ -106,7 +111,7 @@ export default async function CreditNoteDocumentPage({ params }: { params: { id:
         description: note.Description || "",
         customerName: note.CustomerNameSnapshot || "",
         customerTaxId: note.CustomerTaxIdSnapshot || "",
-        customerBranch: note.CustomerBranchSnapshot || "",
+        customerBranch: customerBranchText(note.CustomerTaxIdSnapshot, note.CustomerBranchSnapshot, note.CustomerBranchNameSnapshot), // BRANCH-NAME: ข้อความพร้อมพิมพ์
         customerAddress: note.CustomerAddressSnapshot || "",
         preparedBy: preparer, // NAME-03: ชื่อบนเอกสารล่าสุดของคนออก
       }}

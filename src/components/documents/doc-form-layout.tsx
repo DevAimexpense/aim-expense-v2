@@ -101,13 +101,18 @@ type CustomerLike = {
   taxId?: string;
   branchType?: string;
   branchNumber?: string;
+  branchName?: string;
   address?: string;
   billingAddress?: string;
 };
 
-export function branchText(c?: Pick<CustomerLike, "branchType" | "branchNumber">): string {
+export function branchText(c?: Pick<CustomerLike, "branchType" | "branchNumber" | "branchName">): string {
   if (!c) return "";
-  if (c.branchType === "Branch") return c.branchNumber ? `สาขาเลขที่ ${c.branchNumber}` : "สาขา";
+  if (c.branchType === "Branch") {
+    // BRANCH-NAME: แสดงเหมือนที่จะพิมพ์บนเอกสาร "สาขาที่ 00001 คลองเตย"
+    const name = (c.branchName || "").trim();
+    return c.branchNumber ? `สาขาที่ ${c.branchNumber}${name ? ` ${name}` : ""}` : "สาขา";
+  }
   if (c.branchType === "HQ") return "สำนักงานใหญ่";
   return "";
 }

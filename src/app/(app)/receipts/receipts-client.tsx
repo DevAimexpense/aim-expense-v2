@@ -1,11 +1,13 @@
 "use client";
 
 
+import { compareDocNumberDesc } from "@/lib/doc-number-order";
 import { appPrompt } from "@/components/ui/app-dialog";
 import { isSavedFor } from "@/lib/pdf-version";
 import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useResetToEdit } from "@/components/documents/reset-to-edit";
+import { ReceiptPaymentDialog, type ReceiptPaymentTarget } from "@/components/documents/receipt-payment-dialog";
 import { receiptResetSummaryText } from "@/lib/doc-reset-text";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
@@ -40,6 +42,7 @@ export function ReceiptsClient() {
   );
   const [error, setError] = useState<string | null>(null);
   const resetToEdit = useResetToEdit(); // RESET-POPUP
+  const [payTarget, setPayTarget] = useState<ReceiptPaymentTarget | null>(null); // PAID-RESET
   // BULK-01: เลือกใบเสร็จที่ออกแล้วเพื่อดาวน์โหลดหลายใบ
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
@@ -55,7 +58,7 @@ export function ReceiptsClient() {
 
   const all = useMemo(() => list.data || [], [list.data]);
   const issued = useMemo(
-    () => all.filter((b) => !!b.receiptNumber).sort((a, b) => b.receiptNumber.localeCompare(a.receiptNumber)),
+    () => all.filter((b) => !!b.receiptNumber).sort((a, b) => compareDocNumberDesc(a.receiptNumber, b.receiptNumber) || b.docDate.localeCompare(a.docDate)),
     [all],
   );
   // DOC-LIST: ค้นหา + แบ่งหน้าเฉพาะตารางใบที่ออกแล้ว
@@ -252,6 +255,23 @@ export function ReceiptsClient() {
         },
       });
     }
+    // PAID-RESET (Pim 23/12/2569): แก้ไขข้อมูลการเก็บเงิน (วิธีรับเงิน) ได้โดยไม่ออกใบใหม่
+    if (b.docKind === "receipt" && !isVoid) {
+      items.push({
+        key: "pay",
+        icon: "💰",
+        label: "แก้ไขข้อมูลการเก็บเงิน",
+        hint: "วิธีรับเงิน",
+        onSelect: () =>
+          setPayTarget({
+            billingId: b.billingId,
+            receiptNumber: b.receiptNumber || b.docNumber,
+            grandTotal: b.grandTotal,
+            paidDate: b.paidDate,
+            paymentMethod: b.paymentMethod,
+          }),
+      });
+    }
     if (b.docKind === "receipt" && !isVoid && b.taxDocMode === "combined") {
       items.push({
         key: "cn",
@@ -319,9 +339,15 @@ export function ReceiptsClient() {
             รับเงินแล้วสร้างใบเสร็จได้เลย หรือออกจากใบวางบิลที่รับเงินครบแล้ว
           </p>
         </div>
-        <Link href="/receipts/new" className="app-btn app-btn-primary">
-          + สร้างใบเสร็จรับเงิน
-        </Link>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          {/* BULK-IMPORT: สร้างหลายใบจากไฟล์ template */}
+          <Link href="/sales-import?type=receipt" className="app-btn app-btn-secondary">
+            📥 นำเข้าจากไฟล์
+          </Link>
+          <Link href="/receipts/new" className="app-btn app-btn-primary">
+            + สร้างใบเสร็จรับเงิน
+          </Link>
+        </div>
       </div>
 
       {error && <div className="app-error-msg">{error}</div>}
@@ -530,6 +556,16 @@ export function ReceiptsClient() {
         </div>
       </div>
       {resetToEdit.dialog}
+      {payTarget && (
+        <ReceiptPaymentDialog
+          target={payTarget}
+          onClose={() => setPayTarget(null)}
+          onSaved={() => {
+            setPayTarget(null);
+            list.refetch();
+          }}
+        />
+      )}
     </div>
   );
 }

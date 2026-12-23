@@ -17,7 +17,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { getOrgContext } from "@/lib/auth/middleware";
 import { getSheetsService, getDriveService, ensureTabsCached } from "@/server/lib/sheets-context";
-import { SHEET_TABS } from "@/server/services/google-sheets.service";
 import { safeAuditLog } from "@/server/lib/audit";
 import { withLock } from "@/server/lib/lock";
 import { invalidateTab } from "@/server/lib/cache";
@@ -25,32 +24,12 @@ import { hasFeature, PLAN_LABELS } from "@/lib/plans";
 import { todayBangkok } from "@/lib/utils/date";
 import { salesDocFingerprint } from "@/server/lib/sales-doc-fingerprint";
 import { printedPreparerName } from "@/server/lib/preparer-name";
+import { SALES_DOC_KIND, salesDocFingerprintOpts, type SalesDocKind } from "@/server/lib/sales-doc-kinds";
 
 export const runtime = "nodejs";
 
-type Kind = "quotation" | "billing" | "tax-invoice" | "receipt" | "credit-note";
-
-const KIND: Record<
-  Kind,
-  {
-    tab: string;
-    idCol: string;
-    perm: "manageQuotations" | "manageBillings" | "manageTaxInvoices";
-    urlCol: string;
-    forCol: string;
-    /** CTRL-10: คอลัมน์ลายนิ้วมือเนื้อหาที่พิมพ์ */
-    fpCol: string;
-    linesTab: string;
-    label: string;
-  }
-> = {
-  quotation: { tab: SHEET_TABS.QUOTATIONS, idCol: "QuotationID", perm: "manageQuotations", urlCol: "PdfUrl", forCol: "PdfFor", fpCol: "PdfContentFor", linesTab: SHEET_TABS.QUOTATION_LINES, label: "ใบเสนอราคา" },
-  billing: { tab: SHEET_TABS.BILLINGS, idCol: "BillingID", perm: "manageBillings", urlCol: "PdfUrl", forCol: "PdfFor", fpCol: "PdfContentFor", linesTab: SHEET_TABS.BILLING_LINES, label: "ใบวางบิล" },
-  "tax-invoice": { tab: SHEET_TABS.TAX_INVOICES, idCol: "TaxInvoiceID", perm: "manageTaxInvoices", urlCol: "PdfUrl", forCol: "PdfFor", fpCol: "PdfContentFor", linesTab: SHEET_TABS.TAX_INVOICE_LINES, label: "ใบกำกับภาษี" },
-  receipt: { tab: SHEET_TABS.BILLINGS, idCol: "BillingID", perm: "manageBillings", urlCol: "ReceiptPdfUrl", forCol: "ReceiptPdfFor", fpCol: "ReceiptPdfContentFor", linesTab: SHEET_TABS.BILLING_LINES, label: "ใบเสร็จรับเงิน" },
-  // SALE-02: ใบลด/เพิ่มหนี้ไม่มีแท็บรายการ (linesTab ว่าง = ลายนิ้วมือจากหัวเอกสารอย่างเดียว)
-  "credit-note": { tab: SHEET_TABS.CREDIT_NOTES, idCol: "NoteID", perm: "manageTaxInvoices", urlCol: "PdfUrl", forCol: "PdfFor", fpCol: "PdfContentFor", linesTab: "", label: "ใบลด/เพิ่มหนี้" },
-};
+type Kind = SalesDocKind;
+const KIND = SALES_DOC_KIND;
 
 const sanitize = (s: string) =>
   s.replace(/[^\w฀-๿-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -118,7 +97,7 @@ export async function POST(req: NextRequest) {
             return { status: 200 as const, body: { success: false, skipped: current ? "has_fingerprint" : "stale" } };
           }
           const bfLines = cfg.linesTab ? (await sheets.getAll(cfg.linesTab)).filter((l) => l[cfg.idCol] === id) : [];
-          await sheets.updateById(cfg.tab, cfg.idCol, id, { [cfg.fpCol]: salesDocFingerprint(kind, row, bfLines) });
+          await sheets.updateById(cfg.tab, cfg.idCol, id, { [cfg.fpCol]: salesDocFingerprint(kind, row, bfLines, await salesDocFingerprintOpts(org.orgId, kind)) });
           return { status: 200 as const, body: { success: true, backfilled: true } };
         }
         // ไม่มีอะไรเปลี่ยนตั้งแต่บันทึกครั้งก่อน → ใช้ไฟล์เดิม (NAME-03: รวมเวอร์ชัน UpdatedAt~ชื่อ)
@@ -131,7 +110,7 @@ export async function POST(req: NextRequest) {
         // NAME-03: ลายนิ้วมือตาม "สิ่งที่พิมพ์จริง" — ชื่อผู้จัดทำ = ชื่อบนเอกสารล่าสุดของคนออก
         // (ชื่อเหมือนตอนออก = ลายนิ้วมือเดิม → ไม่เกิดไฟล์ใหม่ · เปลี่ยนชื่อ = Drive ได้เวอร์ชันใหม่ 1 ครั้ง)
         const printedRow = { ...row, PreparedBy: await printedPreparerName(row) };
-        const fingerprint = salesDocFingerprint(kind, printedRow, lines);
+        const fingerprint = salesDocFingerprint(kind, printedRow, lines, await salesDocFingerprintOpts(org.orgId, kind)); // PAY-BOX
         if (row[cfg.urlCol] && row[cfg.fpCol] === fingerprint) {
           await sheets.updateById(cfg.tab, cfg.idCol, id, { [cfg.forCol]: versionFor });
           return { status: 200 as const, body: { success: true, fileUrl: row[cfg.urlCol], deduped: true } };

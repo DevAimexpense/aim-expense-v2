@@ -96,6 +96,8 @@ interface LineState {
   id: string;
   description: string;
   quantity: number;
+  /** UNIT-01: หน่วย (ไม่บังคับ) */
+  unit?: string;
   unitPrice: number;
   discountPercent: number;
   notes: string;
@@ -123,6 +125,8 @@ export interface InitialBillingData {
   lines: {
     description: string;
     quantity: number;
+    /** UNIT-01: หน่วย (ไม่บังคับ) */
+    unit?: string;
     unitPrice: number;
     discountPercent: number;
     notes: string;
@@ -199,6 +203,7 @@ export function NewBillingClient({
         id: newLineId(),
         description: l.description,
         quantity: l.quantity,
+        unit: (l.unit || "").trim(),
         unitPrice: l.unitPrice,
         discountPercent: l.discountPercent,
         notes: l.notes,
@@ -347,6 +352,7 @@ export function NewBillingClient({
       lines: form.lines.map((l) => ({
         description: l.description.trim(),
         quantity: l.quantity,
+        unit: (l.unit || "").trim(),
         unitPrice: l.unitPrice,
         discountPercent: l.discountPercent,
         notes: l.notes.trim() || undefined,
@@ -598,6 +604,7 @@ export function NewBillingClient({
                     <th style={{ width: "40px" }}>#</th>
                     <th>รายละเอียด</th>
                     <th style={{ width: "90px" }}>จำนวน</th>
+                    <th style={{ width: "90px" }}>หน่วย</th>
                     <th style={{ width: "130px" }}>ราคา/หน่วย</th>
                     <th style={{ width: "90px" }}>ส่วนลด %</th>
                     <th style={{ width: "130px" }} className="text-right">
@@ -629,6 +636,17 @@ export function NewBillingClient({
                           step={0.01}
                           className="app-input num"
                           aria-label={`จำนวนรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          value={line.unit || ""}
+                          onChange={(e) => updateLine(line.id, { unit: e.target.value })}
+                          className="app-input"
+                          placeholder="เช่น ชิ้น, งาน"
+                          maxLength={20}
+                          aria-label={`หน่วยรายการที่ ${idx + 1} (ไม่บังคับ)`}
                         />
                       </td>
                       <td>

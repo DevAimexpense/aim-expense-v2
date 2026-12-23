@@ -85,6 +85,7 @@ export function EditBillingClient({ billingId }: { billingId: string }) {
     lines: lines.map((l) => ({
       description: l.description,
       quantity: l.quantity,
+      unit: l.unit || "",
       unitPrice: l.unitPrice,
       discountPercent: l.discountPercent,
       notes: l.notes,

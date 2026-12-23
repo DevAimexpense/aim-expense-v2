@@ -428,6 +428,31 @@ export class GoogleDriveService {
     }
   }
 
+  /**
+   * BULK-03: อ่านไฟล์ PDF ที่แอปบันทึกไว้ (ส่งต่อให้เบราว์เซอร์ ไม่เก็บที่ไหน)
+   * ไม่ใช่ PDF / อยู่ในถังขยะ / ใหญ่เกิน maxBytes / เข้าถึงไม่ได้ → null (ผู้เรียกสร้างไฟล์ใหม่แทน)
+   */
+  async downloadPdf(fileId: string, maxBytes: number): Promise<Buffer | null> {
+    try {
+      const meta = await this.drive.files.get({ fileId, fields: "id,mimeType,size,trashed", supportsAllDrives: true });
+      if (meta.data.trashed || meta.data.mimeType !== "application/pdf") return null;
+      if (Number(meta.data.size || 0) > maxBytes) return null;
+      const res = await this.drive.files.get(
+        { fileId, alt: "media", supportsAllDrives: true },
+        { responseType: "arraybuffer" },
+      );
+      const buf = Buffer.from(res.data as ArrayBuffer);
+      return buf.length > 0 && buf.length <= maxBytes ? buf : null;
+    } catch (err) {
+      const status = Number(
+        (err as { response?: { status?: number }; code?: number | string })?.response?.status ??
+          (err as { code?: number | string })?.code,
+      );
+      if (status === 404 || status === 403) return null;
+      throw err;
+    }
+  }
+
   /** ย้ายไฟล์ลงถังขยะ Drive (กู้คืนได้ 30 วัน) — ใช้แทนการลบถาวร */
   async trashFile(fileId: string): Promise<void> {
     await this.drive.files.update({ fileId, requestBody: { trashed: true } });

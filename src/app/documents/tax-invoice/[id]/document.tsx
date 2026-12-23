@@ -1,5 +1,10 @@
 "use client";
 
+import { PaymentBox } from "@/components/documents/payment-box";
+import { buildDocPagesPdf } from "@/lib/utils/sales-doc-autosave";
+import { SalesDocSheetStyle } from "@/components/documents/sales-doc-sheet-style";
+import { thaiBahtText } from "@/lib/thai-baht-text";
+import { PrintPdfButton } from "@/components/documents/print-pdf-button";
 import { useEffect, useState } from "react";
 import { DriveSaveStatus, type DriveSaveProps } from "@/components/documents/drive-save-status";
 import { formatDate as formatThaiDate } from "@/lib/utils/date";
@@ -17,6 +22,8 @@ interface DocData {
     signatoryName?: string | null;
     /** ตั้งค่าองค์กร "รวมเป็นใบเดียว" → หัวเอกสาร ใบเสร็จรับเงิน / ใบกำกับภาษี */
     combinedReceipt?: boolean;
+    /** DOC-COLOR: สีเอกสารที่องค์กรเลือก · null = สีเดิม */
+    docColor?: string | null;
   };
   header: {
     docNumber: string;
@@ -40,12 +47,18 @@ interface DocData {
     issuedAt: string;
     voidedAt: string;
     voidReason: string;
+    /** PAY-BOX: ข้อมูลรับเงิน (โหมดรวมใบเสร็จ/ใบกำกับภาษี) · ยังไม่รับ = ว่าง */
+    paymentMethod?: string;
+    paidDate?: string;
+    paidAmount?: number;
   };
   lines: {
     lineNumber: number;
     description: string;
-    expenseNature: "goods" | "service";
+    expenseNature?: "goods" | "service";
     quantity: number;
+    /** UNIT-01: หน่วย (ไม่บังคับ) */
+    unit?: string;
     unitPrice: number;
     discountPercent: number;
     lineTotal: number;
@@ -69,52 +82,20 @@ function formatTaxId(taxId: string): string {
   return taxId.replace(/(\d)(\d{4})(\d{5})(\d{2})(\d)/, "$1-$2-$3-$4-$5");
 }
 
+// PRINT-01 / DOC-LOOK: ใช้ตัวสร้าง PDF ตัวเดียวกับที่บันทึกลง Drive และปุ่มพิมพ์ — ไฟล์ทุกทางหน้าตาเดียวกัน
 async function generateAndDownloadPdf(
   filename: string,
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    if ("fonts" in document) {
-      await (
-        document as Document & { fonts: { ready: Promise<unknown> } }
-      ).fonts.ready;
-    }
-    await new Promise<void>((r) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => r())),
-    );
-    await new Promise<void>((r) => setTimeout(r, 200));
-
-    const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
-      import("html2canvas"),
-      import("jspdf"),
-    ]);
-
-    const pdf = new jsPDF({
-      orientation: "portrait",
-      unit: "mm",
-      format: "a4",
-    });
-    const pageWidth = 210;
-    const pageHeight = 297;
-
-    const pages = Array.from(document.querySelectorAll(".doc-page"));
-    if (pages.length === 0) throw new Error("ไม่พบเอกสารใน DOM");
-
-    for (let i = 0; i < pages.length; i++) {
-      const el = pages[i] as HTMLElement;
-      const canvas = await html2canvas(el, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: "#ffffff",
-        logging: false,
-      });
-      const imgData = canvas.toDataURL("image/jpeg", 0.92);
-      const imgHeight = (canvas.height * pageWidth) / canvas.width;
-      if (i > 0) pdf.addPage();
-      const finalHeight = Math.min(imgHeight, pageHeight);
-      pdf.addImage(imgData, "JPEG", 0, 0, pageWidth, finalHeight);
-    }
-
-    pdf.save(filename);
+    const blob = await buildDocPagesPdf();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
     return { ok: true };
   } catch (e) {
     return {
@@ -198,12 +179,8 @@ export function TaxInvoiceDocument({
         >
           ✕ ปิด
         </button>
-        <button
-          onClick={() => window.print()}
-          className="app-btn app-btn-secondary"
-        >
-          🖨️ พิมพ์
-        </button>
+        {/* PRINT-01: พิมพ์จาก PDF ชุดเดียวกับไฟล์ที่บันทึก/ดาวน์โหลด */}
+        <PrintPdfButton />
         <button
           onClick={handleDownload}
           disabled={downloadState === "downloading"}
@@ -289,8 +266,8 @@ export function TaxInvoiceDocument({
           border-radius: 0.25rem;
         }
         .copy-original {
-          color: #b91c1c;
-          background: #fef2f2;
+          color: var(--doc-accent, #0f766e);
+          background: var(--doc-accent-soft, #ffffff);
         }
         .copy-copy {
           color: #b45309;
@@ -303,7 +280,7 @@ export function TaxInvoiceDocument({
           align-items: start;
           margin-bottom: 1.5rem;
           padding-bottom: 1rem;
-          border-bottom: 2px solid #b91c1c;
+          border-bottom: 2px solid var(--doc-accent, #0f766e);
         }
         .company-logo {
           max-height: 56px;
@@ -327,7 +304,7 @@ export function TaxInvoiceDocument({
         .doc-title {
           font-size: 1.625rem;
           font-weight: 800;
-          color: #b91c1c;
+          color: var(--doc-accent, #0f766e);
         }
         .doc-title-sub {
           font-size: 0.75rem;
@@ -377,7 +354,7 @@ export function TaxInvoiceDocument({
           z-index: 2;
         }
         .doc-table th {
-          background: #b91c1c;
+          background: var(--doc-accent, #0f766e);
           color: white;
           padding: 0.5rem 0.625rem;
           border: 1px solid #991b1b;
@@ -419,7 +396,7 @@ export function TaxInvoiceDocument({
         }
         .terms-title {
           font-weight: 600;
-          color: #b91c1c;
+          color: var(--doc-accent, #0f766e);
           margin-bottom: 0.25rem;
         }
         .terms-text {
@@ -438,7 +415,8 @@ export function TaxInvoiceDocument({
           padding: 0.25rem 0;
         }
         .totals-row-line.wht {
-          color: #dc2626;
+          /* สีแดงสงวนให้ตรายกเลิก (Pim 23/12/2569) — หัก ณ ที่จ่ายใช้สีเทา */
+          color: #475569;
           margin-top: 0.5rem;
         }
         .totals-row-line.receive {
@@ -449,12 +427,12 @@ export function TaxInvoiceDocument({
           margin-top: 0.25rem;
         }
         .totals-row-line.grand {
-          border-top: 2px solid #b91c1c;
+          border-top: 2px solid var(--doc-accent, #0f766e);
           margin-top: 0.5rem;
           padding-top: 0.5rem;
           font-weight: 700;
           font-size: 1rem;
-          color: #b91c1c;
+          color: var(--doc-accent, #0f766e);
         }
         .signatures {
           display: grid;
@@ -553,6 +531,7 @@ export function TaxInvoiceDocument({
           }
         }
       `}</style>
+      <SalesDocSheetStyle accent="#0f766e" color={org.docColor} />
     </>
   );
 }
@@ -567,12 +546,6 @@ function DocPage({
 } & DocData) {
   const isVoid = header.status === "void";
   const isDraft = header.status === "draft";
-  const branchLabel =
-    header.customerBranch === "00000"
-      ? "สำนักงานใหญ่ (00000)"
-      : header.customerBranch
-        ? `สาขา ${header.customerBranch}`
-        : "—";
 
   return (
     <div className={`doc-page doc-page-${copyType}`}>
@@ -584,9 +557,13 @@ function DocPage({
             // eslint-disable-next-line @next/next/no-img-element
             <img src={org.logoUrl} alt="" className="company-logo" />
           )}
-          <div className="company-name">{org.name}</div>
+          {/* BRANCH-NAME: สาขาต่อท้ายชื่อ "(สำนักงานใหญ่)" / "(สาขาที่ 00001 คลองเตย)" — ไม่พิมพ์คู่เลขผู้เสียภาษี */}
+          <div className="company-name">
+            {org.name}
+            {org.branchInfo ? ` (${org.branchInfo})` : ""}
+          </div>
           <div className="company-line">
-            เลขประจำตัวผู้เสียภาษี: {formatTaxId(org.taxId)} • {org.branchInfo}
+            เลขประจำตัวผู้เสียภาษี: {formatTaxId(org.taxId)}
           </div>
           {org.address && (
             // ที่อยู่ยาว → ย่อตัวอักษรให้อยู่บรรทัดเดียว (รหัสไปรษณีย์ไม่ตกบรรทัด)
@@ -633,10 +610,13 @@ function DocPage({
       <div className="info-grid">
         <div className="info-block">
           <div className="info-label">ลูกค้า / Customer</div>
-          <div className="info-name">{header.customerName || "—"}</div>
+          <div className="info-name">
+            {header.customerName || "—"}
+            {header.customerBranch ? ` (${header.customerBranch})` : ""}
+          </div>
           <div className="info-line">
             <strong>เลขประจำตัวผู้เสียภาษี:</strong>{" "}
-            {formatTaxId(header.customerTaxId)} · <strong>{branchLabel}</strong>
+            {formatTaxId(header.customerTaxId)}
           </div>
           {header.customerAddress && (
             <div className="info-line">{header.customerAddress}</div>
@@ -665,8 +645,7 @@ function DocPage({
           <tr>
             <th style={{ width: "40px" }}>ลำดับ</th>
             <th>รายละเอียด</th>
-            <th style={{ width: "60px" }}>ประเภท</th>
-            <th style={{ width: "70px" }} className="text-right">
+            <th style={{ width: "95px" }} className="text-right">
               จำนวน
             </th>
             <th style={{ width: "100px" }} className="text-right">
@@ -685,10 +664,10 @@ function DocPage({
             <tr key={l.lineNumber}>
               <td className="text-center">{l.lineNumber}</td>
               <td>{l.description}</td>
-              <td className="text-center" style={{ fontSize: "0.75rem" }}>
-                {l.expenseNature === "goods" ? "สินค้า" : "บริการ"}
+              <td className="text-right num">
+                {formatMoney(l.quantity)}
+                {l.unit ? <span className="qty-unit"> {l.unit}</span> : null}
               </td>
-              <td className="text-right num">{formatMoney(l.quantity)}</td>
               <td className="text-right num">{formatMoney(l.unitPrice)}</td>
               <td className="text-right num">
                 {l.discountPercent > 0 ? `${l.discountPercent}%` : "-"}
@@ -696,22 +675,13 @@ function DocPage({
               <td className="text-right num">{formatMoney(l.lineTotal)}</td>
             </tr>
           ))}
-          {Array.from({ length: Math.max(0, 8 - lines.length) }).map((_, i) => (
-            <tr key={`empty-${i}`} className="empty-row">
-              <td>&nbsp;</td>
-              <td>&nbsp;</td>
-              <td>&nbsp;</td>
-              <td>&nbsp;</td>
-              <td>&nbsp;</td>
-              <td>&nbsp;</td>
-              <td>&nbsp;</td>
-            </tr>
-          ))}
         </tbody>
       </table>
 
       <div className="totals-row">
         <div className="terms-block">
+          {/* DOC-LOOK: จำนวนเงินเป็นตัวอักษร */}
+          <div className="amount-words">({thaiBahtText(header.grandTotal)})</div>
           {header.notes && (
             <>
               <div className="terms-title">หมายเหตุ</div>
@@ -755,6 +725,11 @@ function DocPage({
           )}
         </div>
       </div>
+
+      {/* PAY-BOX: ใบเสร็จรับเงิน/ใบกำกับภาษี (โหมดรวม) → กล่องรับเงินเหนือช่องลงชื่อ */}
+      {org.combinedReceipt && (
+        <PaymentBox method={header.paymentMethod} paidDate={header.paidDate} amount={header.paidAmount} />
+      )}
 
       <div className="signatures">
         <div className="sig-col">

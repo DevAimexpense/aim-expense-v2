@@ -3,6 +3,7 @@
 // ใช้ window.print() ของ browser (save as PDF เอง)
 // ===========================================
 
+import { readDocColor } from "@/lib/doc-color";
 import { printedPreparerName } from "@/server/lib/preparer-name";
 import { printedVersion } from "@/lib/pdf-version";
 import { notFound, redirect } from "next/navigation";
@@ -11,6 +12,7 @@ import { getOrgContext } from "@/lib/auth/middleware";
 import { getSheetsService, ensureTabsCached } from "@/server/lib/sheets-context";
 import { SHEET_TABS } from "@/server/services/google-sheets.service";
 import { prisma } from "@/lib/prisma";
+import { customerBranchText, issuerBranchText, orgBranchFallback } from "@/lib/branch-label";
 import { isDocInScope } from "@/server/lib/doc-scope";
 import { QuotationDocument } from "./document";
 
@@ -39,10 +41,12 @@ export default async function QuotationDocumentPage({
     prisma.organization.findUnique({
       where: { id: orgCtx.orgId },
       select: {
+        settings: true, // DOC-COLOR
         name: true,
         taxId: true,
         address: true,
         phone: true,
+        entityType: true,
         branchType: true,
         branchNumber: true,
         logoUrl: true,
@@ -94,14 +98,15 @@ export default async function QuotationDocumentPage({
         taxId: org.taxId,
         address: header.IssuerAddressSnapshot || org.address || "",
         phone: org.phone || "",
+        // BRANCH-NAME: "(สำนักงานใหญ่)" / "(สาขาที่ 00001 คลองเตย)" ต่อท้ายชื่อ · บุคคลธรรมดาไม่มีสาขา
         branchInfo:
-          header.IssuerBranchSnapshot ||
-          (org.branchType === "Branch" && org.branchNumber
-            ? `สาขา ${org.branchNumber}`
-            : "สำนักงานใหญ่"),
+          org.entityType === "personal"
+            ? ""
+            : issuerBranchText(header.IssuerBranchSnapshot) || orgBranchFallback(org),
         logoUrl: org.logoUrl,
         signatureUrl: org.signatureUrl,
         signatoryName: org.signatoryName,
+        docColor: readDocColor(org.settings), // DOC-COLOR
       }}
       header={{
         docNumber: header.DocNumber,
@@ -110,6 +115,7 @@ export default async function QuotationDocumentPage({
         status: header.Status || "draft",
         customerName: header.CustomerNameSnapshot,
         customerTaxId: header.CustomerTaxIdSnapshot,
+        customerBranch: customerBranchText(header.CustomerTaxIdSnapshot, header.CustomerBranchSnapshot, header.CustomerBranchNameSnapshot), // BRANCH-NAME: ข้อความพร้อมพิมพ์
         customerAddress: header.CustomerAddressSnapshot,
         projectName: header.ProjectName || "",
         subtotal: parseFloat(header.Subtotal) || 0,
@@ -141,6 +147,7 @@ export default async function QuotationDocumentPage({
         lineNumber: parseInt(l.LineNumber, 10) || 0,
         description: l.Description || "",
         quantity: parseFloat(l.Quantity) || 0,
+        unit: l.Unit || "", // UNIT-01
         unitPrice: parseFloat(l.UnitPrice) || 0,
         discountPercent: parseFloat(l.DiscountPercent) || 0,
         lineTotal: parseFloat(l.LineTotal) || 0,

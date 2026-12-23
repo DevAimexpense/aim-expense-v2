@@ -4,6 +4,7 @@
 // State: draft → sent → partial → paid | void  (overdue = derived)
 // ===========================================
 
+import { compareDocNumberDesc } from "@/lib/doc-number-order";
 import { roundMoney } from "@/lib/money";
 import { printedPreparerName } from "../lib/preparer-name";
 import { z } from "zod";
@@ -21,9 +22,8 @@ import {
 } from "../lib/receipt-output-vat";
 import { withReplacementNote, receiptReplacementNote, replacementNote } from "../lib/ti-replacement";
 import { resetDraftDateBlockReason } from "../lib/ti-reset";
-import { branchLabelOf } from "@/lib/wht-form-utils";
 import { filedVatPeriodWarning } from "../lib/vat-period";
-import { branchCode, combinedReceiptBuyerBranchError } from "@/lib/branch-label";
+import { combinedReceiptBuyerBranchError, customerBranchSnapshot } from "@/lib/branch-label";
 import { assertPeriodOpen } from "../lib/period-lock";
 import { activeNotesFor } from "./creditNote.router";
 import { getSheetsService, ensureTabsCached } from "../lib/sheets-context";
@@ -47,6 +47,7 @@ import { hasSpecialFeature, readReceiptMode } from "@/lib/org-settings";
 const BillingLineInput = z.object({
   description: z.string().min(1, "กรุณากรอกรายละเอียด").max(500),
   quantity: z.number().min(0.01, "จำนวนต้องมากกว่า 0"),
+  unit: z.string().trim().max(20, "หน่วยยาวไม่เกิน 20 ตัวอักษร").optional(), // UNIT-01 ไม่บังคับ
   unitPrice: z.number().min(0),
   discountPercent: z.number().min(0).max(100).default(0),
   notes: z.string().max(200).optional(),
@@ -280,6 +281,7 @@ function shapeLine(r: Record<string, string>) {
     lineNumber: parseInt(r.LineNumber, 10) || 0,
     description: r.Description || "",
     quantity: parseFloat(r.Quantity) || 0,
+    unit: r.Unit || "",
     unitPrice: parseFloat(r.UnitPrice) || 0,
     discountPercent: parseFloat(r.DiscountPercent) || 0,
     lineTotal: parseFloat(r.LineTotal) || 0,
@@ -374,11 +376,13 @@ export const billingRouter = router({
         return true;
       });
 
-      filtered.sort((a, b) => {
-        const d = (b.DocDate || "").localeCompare(a.DocDate || "");
-        if (d !== 0) return d;
-        return (b.CreatedAt || "").localeCompare(a.CreatedAt || "");
-      });
+      // SORT-01: เรียงตามเลขที่ (ใบวางบิล = DocNumber · ใบเสร็จออกตรง = ReceiptNumber) ใหม่ → เก่า
+      filtered.sort(
+        (a, b) =>
+          compareDocNumberDesc(a.DocNumber || a.ReceiptNumber || "", b.DocNumber || b.ReceiptNumber || "") ||
+          (b.DocDate || "").localeCompare(a.DocDate || "") ||
+          (b.CreatedAt || "").localeCompare(a.CreatedAt || ""),
+      );
 
       // DOC-LIST: เมนูสถานะในหน้ารายการต้องรู้ว่าแก้ได้ไหม + ใบกำกับที่ผูก (เก็บเงินใบที่มี VAT ทำที่ใบกำกับ)
       // ใช้กติกาเดียวกับ update (billingEditBlockReason) — แท็บใบกำกับอ่านจาก cache
@@ -487,6 +491,7 @@ export const billingRouter = router({
             CustomerID: customer.CustomerID,
             CustomerNameSnapshot: customer.CustomerName || "",
             CustomerTaxIdSnapshot: customer.TaxID || "",
+            ...customerBranchSnapshot(customer), // BRANCH-NAME (ใบเสร็จที่ออกจากใบวางบิลใช้ค่านี้ด้วย)
             CustomerAddressSnapshot:
               customer.BillingAddress || customer.Address || "",
             IssuerBranchSnapshot: issuer.branchLabel,
@@ -527,6 +532,7 @@ export const billingRouter = router({
             LineNumber: i + 1,
             Description: l.description,
             Quantity: l.quantity,
+            Unit: l.unit || "",
             UnitPrice: l.unitPrice,
             DiscountPercent: l.discountPercent,
             LineTotal: totals.lineTotals[i],
@@ -779,6 +785,7 @@ export const billingRouter = router({
           CustomerID: customer.CustomerID,
           CustomerNameSnapshot: customer.CustomerName || "",
           CustomerTaxIdSnapshot: customer.TaxID || "",
+          ...customerBranchSnapshot(customer), // BRANCH-NAME
           CustomerAddressSnapshot:
             customer.BillingAddress || customer.Address || "",
           EventID: input.eventId || "",
@@ -811,6 +818,7 @@ export const billingRouter = router({
           LineNumber: i + 1,
           Description: l.description,
           Quantity: l.quantity,
+          Unit: l.unit || "",
           UnitPrice: l.unitPrice,
           DiscountPercent: l.discountPercent,
           LineTotal: totals.lineTotals[i],
@@ -1024,7 +1032,7 @@ export const billingRouter = router({
             // SALE-09: โหมดรวม = ใบกำกับภาษี → ที่อยู่ตาม ภ.พ.20 ก่อนที่อยู่ส่งบิล
             CustomerAddressSnapshot:
               (taxDocMode === "combined" ? customer.Address || customer.BillingAddress : customer.BillingAddress || customer.Address) || "",
-            CustomerBranchSnapshot: branchCode(customer.BranchType, customer.BranchNumber), // SALE-22
+            ...customerBranchSnapshot(customer), // SALE-22 + BRANCH-NAME
             IssuerBranchSnapshot: issuer.branchLabel,
             IssuerAddressSnapshot: issuer.address,
             SourceQuotationID: "",
@@ -1068,6 +1076,7 @@ export const billingRouter = router({
             LineNumber: i + 1,
             Description: l.description,
             Quantity: l.quantity,
+            Unit: l.unit || "",
             UnitPrice: l.unitPrice,
             DiscountPercent: l.discountPercent,
             LineTotal: totals.lineTotals[i],
@@ -1272,7 +1281,7 @@ export const billingRouter = router({
         // SALE-09: โหมดรวม = ใบกำกับภาษี → ที่อยู่ตาม ภ.พ.20 ก่อนที่อยู่ส่งบิล
         CustomerAddressSnapshot:
           (taxDocMode === "combined" ? customer.Address || customer.BillingAddress : customer.BillingAddress || customer.Address) || "",
-        CustomerBranchSnapshot: branchCode(customer.BranchType, customer.BranchNumber), // SALE-22
+        ...customerBranchSnapshot(customer), // SALE-22 + BRANCH-NAME
         EventID: input.eventId || "",
         ProjectName: input.projectName || "",
         Subtotal: totals.subtotal,
@@ -1305,6 +1314,7 @@ export const billingRouter = router({
           LineNumber: i + 1,
           Description: l.description,
           Quantity: l.quantity,
+          Unit: l.unit || "",
           UnitPrice: l.unitPrice,
           DiscountPercent: l.discountPercent,
           LineTotal: totals.lineTotals[i],
@@ -1344,7 +1354,7 @@ export const billingRouter = router({
           CustomerID: customer.CustomerID,
           CustomerNameSnapshot: customer.CustomerName || "",
           CustomerTaxIdSnapshot: customer.TaxID || "",
-          CustomerBranchSnapshot: branchLabelOf(customer.BranchType || "", customer.BranchNumber || ""),
+          ...customerBranchSnapshot(customer), // BRANCH-NAME
           CustomerAddressSnapshot: customer.Address || customer.BillingAddress || "",
           EventID: input.eventId || "",
           ProjectName: input.projectName || "",
@@ -1366,6 +1376,7 @@ export const billingRouter = router({
             Description: l.description,
             ExpenseNature: natureAt(i),
             Quantity: l.quantity,
+            Unit: l.unit || "",
             UnitPrice: l.unitPrice,
             DiscountPercent: l.discountPercent,
             LineTotal: totals.lineTotals[i],
@@ -1715,6 +1726,54 @@ export const billingRouter = router({
         },
       });
       return { success: true, voidedReceiptNumber: row.ReceiptNumber };
+    }),
+
+  /**
+   * PAID-RESET (Pim 23/12/2569): แก้ไขข้อมูลการเก็บเงินของใบเสร็จออกตรง (วิธีรับเงิน) โดยไม่ออกใบใหม่
+   * ยอด/วันที่รับเงิน = ของใบเสร็จ (แก้ผ่าน "แก้ไข" / "รีเซ็ตเพื่อแก้ไข") · งวดของวันรับเงินต้องเปิดอยู่
+   */
+  updateReceiptPayment: featureProcedure("revenueModule", "manageBillings")
+    .input(
+      z.object({
+        billingId: z.string(),
+        paymentMethod: PaymentMethod,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const sheets = await getSheetsService(ctx.org.orgId);
+      const before = await withLock(`billing:${ctx.org.orgId}:${input.billingId}`, async () => {
+        if (ctx.org.googleSpreadsheetId) {
+          await invalidateTab(ctx.org.googleSpreadsheetId, SHEET_TABS.BILLINGS);
+        }
+        const fresh = await sheets.getBillingById(input.billingId);
+        if (!fresh || fresh.DocKind !== "receipt") {
+          throw new TRPCError({ code: "NOT_FOUND", message: "ไม่พบใบเสร็จรับเงิน" });
+        }
+        if (fresh.Status === "void") {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "ใบเสร็จนี้ถูกยกเลิกแล้ว — แก้ข้อมูลการเก็บเงินไม่ได้" });
+        }
+        await assertPeriodOpen(ctx.org.orgId, fresh.PaidDate || fresh.DocDate, "แก้ไขข้อมูลการเก็บเงิน"); // CTRL-01
+        if ((fresh.PaymentMethod || "") !== input.paymentMethod) {
+          await sheets.updateById(SHEET_TABS.BILLINGS, "BillingID", input.billingId, {
+            PaymentMethod: input.paymentMethod,
+            UpdatedAt: new Date().toISOString(),
+          });
+        }
+        return fresh;
+      });
+      if ((before.PaymentMethod || "") !== input.paymentMethod) {
+        await safeAuditLog({
+          data: {
+            orgId: ctx.org.orgId,
+            userId: ctx.session.userId,
+            action: "update",
+            entityType: "billing",
+            entityRef: input.billingId,
+            summary: `แก้ไขข้อมูลการเก็บเงิน ใบเสร็จ ${before.ReceiptNumber || before.DocNumber}: ${before.PaymentMethod || "—"} → ${input.paymentMethod}`,
+          },
+        });
+      }
+      return { success: true };
     }),
 
   /**

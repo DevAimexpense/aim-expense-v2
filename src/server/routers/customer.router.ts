@@ -15,6 +15,7 @@ const CustomerInputSchema = z.object({
   taxId: z.string().max(13).optional(),
   branchType: z.enum(["HQ", "Branch"]).default("HQ"),
   branchNumber: z.string().max(10).optional(),
+  branchName: z.string().max(100).optional(), // BRANCH-NAME: ชื่อสาขา (ไม่บังคับ) เช่น "คลองเตย"
   isVAT: z.boolean().default(false), // info-only — design doc Q1
   contactPerson: z.string().max(100).optional(),
   phone: z.string().max(20).optional(),
@@ -40,6 +41,7 @@ export const customerRouter = router({
           | "HQ"
           | "Branch",
         branchNumber: c.BranchNumber || "",
+        branchName: c.BranchType === "Branch" ? c.BranchName || "" : "",
         isVAT: c.IsVAT === "TRUE" || c.IsVAT === "true",
         contactPerson: c.ContactPerson || "",
         phone: c.Phone || "",
@@ -69,6 +71,7 @@ export const customerRouter = router({
           | "HQ"
           | "Branch",
         branchNumber: c.BranchNumber || "",
+        branchName: c.BranchType === "Branch" ? c.BranchName || "" : "",
         isVAT: c.IsVAT === "TRUE" || c.IsVAT === "true",
         contactPerson: c.ContactPerson || "",
         phone: c.Phone || "",
@@ -97,6 +100,7 @@ export const customerRouter = router({
           input.branchType === "HQ"
             ? "00000"
             : input.branchNumber || "",
+        BranchName: input.branchType === "HQ" ? "" : (input.branchName || "").trim(),
         IsVAT: input.isVAT ? "TRUE" : "FALSE",
         ContactPerson: input.contactPerson || "",
         Phone: input.phone || "",
@@ -136,10 +140,16 @@ export const customerRouter = router({
       if (input.taxId !== undefined) updates.TaxID = input.taxId;
       if (input.branchType !== undefined) {
         updates.BranchType = input.branchType;
-        if (input.branchType === "HQ") updates.BranchNumber = "00000";
+        if (input.branchType === "HQ") {
+          updates.BranchNumber = "00000";
+          updates.BranchName = "";
+        }
       }
       if (input.branchNumber !== undefined && input.branchType !== "HQ") {
         updates.BranchNumber = input.branchNumber;
+      }
+      if (input.branchName !== undefined && input.branchType !== "HQ") {
+        updates.BranchName = input.branchName.trim();
       }
       if (input.isVAT !== undefined) updates.IsVAT = input.isVAT ? "TRUE" : "FALSE";
       if (input.contactPerson !== undefined)

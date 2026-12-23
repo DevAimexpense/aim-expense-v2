@@ -460,7 +460,10 @@ export function BillingDetailClient({ billingId }: { billingId: string }) {
                 <tr key={l.lineId}>
                   <td className="text-center">{l.lineNumber}</td>
                   <td>{l.description}</td>
-                  <td className="text-right num">{l.quantity}</td>
+                  <td className="text-right num">
+                    {l.quantity}
+                    {l.unit ? ` ${l.unit}` : ""}
+                  </td>
                   <td className="text-right num">{formatTHB(l.unitPrice)}</td>
                   <td className="text-right num">
                     {l.discountPercent > 0 ? `${l.discountPercent}%` : "-"}

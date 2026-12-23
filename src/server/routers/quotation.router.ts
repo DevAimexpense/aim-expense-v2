@@ -4,6 +4,7 @@
 // State machine: draft → sent → accepted | rejected | void  (+ converted in S24)
 // ===========================================
 
+import { byDocNumberDesc } from "@/lib/doc-number-order";
 import { roundMoney } from "@/lib/money";
 import { printedPreparerName } from "../lib/preparer-name";
 import { z } from "zod";
@@ -19,6 +20,7 @@ import { assertVatAllowed } from "../lib/org-vat";
 import { isDocInScope } from "../lib/doc-scope";
 import { todayBangkok } from "@/lib/utils/date";
 import { resolveIssuerBranch } from "../lib/issuer-branch";
+import { customerBranchSnapshot, inheritCustomerBranch } from "@/lib/branch-label";
 import { prisma } from "@/lib/prisma";
 import { safeAuditLog } from "@/server/lib/audit";
 
@@ -27,6 +29,7 @@ import { safeAuditLog } from "@/server/lib/audit";
 const QuotationLineInput = z.object({
   description: z.string().min(1, "กรุณากรอกรายละเอียด").max(500),
   quantity: z.number().min(0.01, "จำนวนต้องมากกว่า 0"),
+  unit: z.string().trim().max(20, "หน่วยยาวไม่เกิน 20 ตัวอักษร").optional(), // UNIT-01 ไม่บังคับ
   unitPrice: z.number().min(0),
   discountPercent: z.number().min(0).max(100).default(0),
   notes: z.string().max(200).optional(),
@@ -160,6 +163,7 @@ function shapeLine(r: Record<string, string>) {
     lineNumber: parseInt(r.LineNumber, 10) || 0,
     description: r.Description || "",
     quantity: parseFloat(r.Quantity) || 0,
+    unit: r.Unit || "",
     unitPrice: parseFloat(r.UnitPrice) || 0,
     discountPercent: parseFloat(r.DiscountPercent) || 0,
     lineTotal: parseFloat(r.LineTotal) || 0,
@@ -213,12 +217,8 @@ export const quotationRouter = router({
         return true;
       });
 
-      // Sort by docDate desc, fallback by createdAt desc
-      filtered.sort((a, b) => {
-        const d = (b.DocDate || "").localeCompare(a.DocDate || "");
-        if (d !== 0) return d;
-        return (b.CreatedAt || "").localeCompare(a.CreatedAt || "");
-      });
+      // SORT-01: เรียงตามเลขที่ใบเสนอราคา (ใหม่ → เก่า)
+      filtered.sort(byDocNumberDesc());
 
       return filtered.map(shapeHeader);
     }),
@@ -307,6 +307,7 @@ export const quotationRouter = router({
             CustomerID: customer.CustomerID,
             CustomerNameSnapshot: customer.CustomerName || "",
             CustomerTaxIdSnapshot: customer.TaxID || "",
+            ...customerBranchSnapshot(customer), // BRANCH-NAME
             CustomerAddressSnapshot: customer.Address || "",
             IssuerBranchSnapshot: issuer.branchLabel,
             IssuerAddressSnapshot: issuer.address,
@@ -339,6 +340,7 @@ export const quotationRouter = router({
             LineNumber: i + 1,
             Description: l.description,
             Quantity: l.quantity,
+            Unit: l.unit || "",
             UnitPrice: l.unitPrice,
             DiscountPercent: l.discountPercent,
             LineTotal: totals.lineTotals[i],
@@ -426,6 +428,7 @@ export const quotationRouter = router({
           CustomerID: customer.CustomerID,
           CustomerNameSnapshot: customer.CustomerName || "",
           CustomerTaxIdSnapshot: customer.TaxID || "",
+          ...customerBranchSnapshot(customer), // BRANCH-NAME
           CustomerAddressSnapshot: customer.Address || "",
           EventID: input.eventId || "",
           ProjectName: input.projectName || "",
@@ -455,6 +458,7 @@ export const quotationRouter = router({
           LineNumber: i + 1,
           Description: l.description,
           Quantity: l.quantity,
+          Unit: l.unit || "",
           UnitPrice: l.unitPrice,
           DiscountPercent: l.discountPercent,
           LineTotal: totals.lineTotals[i],
@@ -648,11 +652,15 @@ export const quotationRouter = router({
             CustomerNameSnapshot: q.CustomerNameSnapshot || customer.CustomerName,
             CustomerTaxIdSnapshot:
               q.CustomerTaxIdSnapshot || customer.TaxID || "",
+            ...inheritCustomerBranch(q, customer), // BRANCH-NAME
             CustomerAddressSnapshot:
               q.CustomerAddressSnapshot ||
               customer.BillingAddress ||
               customer.Address ||
               "",
+            // BRANCH-NAME: ใบวางบิลจากใบเสนอราคา = สาขาผู้ออกเดียวกับใบเสนอราคา
+            IssuerBranchSnapshot: q.IssuerBranchSnapshot || "",
+            IssuerAddressSnapshot: q.IssuerAddressSnapshot || "",
             SourceQuotationID: q.QuotationID,
             EventID: q.EventID || "",
             ProjectName: q.ProjectName || "",
@@ -689,6 +697,7 @@ export const quotationRouter = router({
             LineNumber: i + 1,
             Description: ql.Description || "",
             Quantity: parseFloat(ql.Quantity) || 0,
+            Unit: ql.Unit || "",
             UnitPrice: parseFloat(ql.UnitPrice) || 0,
             DiscountPercent: parseFloat(ql.DiscountPercent) || 0,
             LineTotal: parseFloat(ql.LineTotal) || 0,

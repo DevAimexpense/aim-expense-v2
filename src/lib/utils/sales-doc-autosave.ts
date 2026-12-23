@@ -19,7 +19,17 @@ export async function buildDocPagesPdf(): Promise<Blob> {
   if ("fonts" in document) {
     await (document as Document & { fonts: { ready: Promise<unknown> } }).fonts.ready;
   }
-  await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  // BULK-03: แท็บที่ไม่ได้อยู่ข้างหน้า เบราว์เซอร์หยุด requestAnimationFrame → เดิมรอไม่จบจนหมดเวลา
+  // ใช้ตัวที่มาก่อน (rAF 2 เฟรม หรือ 250ms)
+  await new Promise<void>((r) => {
+    const t = setTimeout(r, 250);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(t);
+        r();
+      }),
+    );
+  });
   await new Promise<void>((r) => setTimeout(r, 300));
 
   const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
@@ -30,10 +40,14 @@ export async function buildDocPagesPdf(): Promise<Blob> {
   if (pages.length === 0) throw new Error("ไม่พบเอกสารในหน้า");
   for (let i = 0; i < pages.length; i++) {
     const canvas = await html2canvas(pages[i] as HTMLElement, {
+      // DOC-LOOK: จอแคบ/มือถือ — จัดหน้าในสำเนาเหมือนจอกว้าง (หน้าเอกสารกว้าง 210mm เสมอ) ไม่ให้ตารางถูกบีบ
+      windowWidth: Math.max(window.innerWidth, 1280),
       scale: 2,
       useCORS: true,
       backgroundColor: "#ffffff",
       logging: false,
+      // สำเนาที่ถ่ายเป็น PDF — ให้ CSS ปรับจุดที่ html2canvas วาดต่างจากเบราว์เซอร์ (เช่น ช่องติ๊กกล่องรับเงิน)
+      onclone: (doc) => doc.documentElement.classList.add("pdf-capture"),
     });
     const imgData = canvas.toDataURL("image/jpeg", 0.92);
     const imgHeight = (canvas.height * pageWidth) / canvas.width;

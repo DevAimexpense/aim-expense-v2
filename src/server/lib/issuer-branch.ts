@@ -5,9 +5,10 @@
 // ===========================================
 
 import { prisma } from "@/lib/prisma";
+import { branchText } from "@/lib/branch-label";
 
 export interface IssuerBranchSnapshot {
-  /** Display label — "สำนักงานใหญ่" or "สาขา 00001". */
+  /** Display label — "สำนักงานใหญ่" or "สาขาที่ 00001 คลองเตย" (BRANCH-NAME; เก่า: "สาขา 00001"). */
   branchLabel: string;
   /** Address of the issuing branch. */
   address: string;
@@ -28,7 +29,7 @@ export async function resolveIssuerBranch(
     });
     if (branch) {
       return {
-        branchLabel: `สาขา ${branch.branchNumber}`,
+        branchLabel: branchText(String(branch.branchNumber).padStart(5, "0"), branch.name),
         address: branch.address,
       };
     }
@@ -41,7 +42,7 @@ export async function resolveIssuerBranch(
   });
   const isBranch = org?.branchType === "Branch" && !!org?.branchNumber;
   return {
-    branchLabel: isBranch ? `สาขา ${org!.branchNumber}` : "สำนักงานใหญ่",
+    branchLabel: isBranch ? branchText(String(org!.branchNumber).padStart(5, "0")) : "สำนักงานใหญ่",
     address: org?.address || "",
   };
 }

@@ -44,6 +44,33 @@ export type TiPaymentInitial = {
   whtCertUrl: string;
 };
 
+/** ข้อมูลรับเงินที่บันทึกไว้ของใบกำกับ (getById header) → ค่าตั้งต้นของช่องรับชำระ · ยังไม่รับเงิน = undefined */
+export function tiPaymentInitialFromHeader(h: {
+  isPaid: boolean;
+  paidDate: string;
+  paymentMethod: TiPaymentInitial["paymentMethod"];
+  paidAmount: number;
+  paymentWHTPercent: number;
+  paymentWHTAmount: number;
+  paymentAdjustmentAmount: number;
+  paymentAdjustmentNote: string;
+  paymentEvidenceUrl: string;
+  whtCertUrl: string;
+}): TiPaymentInitial | undefined {
+  if (!h.isPaid) return undefined;
+  return {
+    paidDate: h.paidDate,
+    paymentMethod: h.paymentMethod,
+    paidAmount: h.paidAmount,
+    whtPercent: h.paymentWHTPercent,
+    whtAmount: h.paymentWHTAmount,
+    adjustmentAmount: h.paymentAdjustmentAmount,
+    adjustmentNote: h.paymentAdjustmentNote,
+    paymentEvidenceUrl: h.paymentEvidenceUrl,
+    whtCertUrl: h.whtCertUrl,
+  };
+}
+
 /**
  * สถานะช่องรับชำระ · subtotal/grandTotal เปลี่ยนได้ (ฟอร์มออกใบ: แก้รายการแล้วยอดรับตามให้เอง จนกว่าจะพิมพ์ยอดเอง)
  * defaultDate: วันที่รับชำระตั้งต้น (ฟอร์มออกใบ = วันที่เอกสาร และตามวันที่เอกสารจนกว่าจะแก้เอง) · ไม่ส่ง = วันนี้

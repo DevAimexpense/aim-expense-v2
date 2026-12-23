@@ -11,8 +11,11 @@ export function receiptResetSummaryText(receiptNo: string, pairedTiNo?: string |
 }
 
 /** ใบกำกับภาษีที่ออกแล้ว — บันทึกแล้วออกใหม่เลขเดิม */
-export function taxInvoiceResetSummaryText(docNo: string): string {
-  return `แก้แล้วกดบันทึก = ออกใบใหม่ด้วยเลขเดิม ${docNo} ทันที`;
+export function taxInvoiceResetSummaryText(docNo: string, paid?: boolean): string {
+  // PAID-RESET: รับเงินแล้ว → ข้อมูลรับเงินเดิมเก็บไว้ หน้าแก้ไขคำนวณยอดรับใหม่ให้ตรวจก่อนบันทึก
+  return `แก้แล้วกดบันทึก = ออกใบใหม่ด้วยเลขเดิม ${docNo} ทันที${
+    paid ? " · ใบนี้รับเงินแล้ว: ข้อมูลรับเงินเดิม (สลิป, หัก ณ ที่จ่าย) เก็บไว้ ยอดรับคำนวณใหม่ตามยอดที่แก้ ตรวจในหน้าแก้ไขก่อนบันทึก" : ""
+  }`;
 }
 
 /** ข้อความต่อท้ายที่ใช้ร่วมกันทุกเอกสาร */

@@ -9,8 +9,10 @@ import { trpc } from "@/lib/trpc/client";
 import { ensureSalesDocSaved } from "@/lib/utils/auto-gen-doc";
 import { TaxInvoiceStatusBadge } from "../tax-invoices-client";
 import { RecordTaxInvoicePaymentModal } from "./payment-modal";
+import { tiPaymentInitialFromHeader } from "../payment-fields";
 import { useResetToEdit } from "@/components/documents/reset-to-edit";
 import { taxInvoiceResetSummaryText } from "@/lib/doc-reset-text";
+import { tiPaymentMismatch, TI_PAYMENT_MISMATCH_TEXT, voidPaidNote } from "@/lib/ti-payment-check";
 import { formatDate, formatDateTime } from "@/lib/utils/date";
 
 const formatTHB = (n: number) =>
@@ -252,14 +254,15 @@ export function TaxInvoiceDetailClient({
               disabled={isLoading}
               className="app-btn app-btn-primary"
             >
-              💰 {header.isPaid ? "แก้ไขการชำระเงิน" : "บันทึกการชำระเงิน"}
+              💰 {header.isPaid ? "แก้ไขข้อมูลการเก็บเงิน" : "บันทึกการชำระเงิน"}
             </button>
             {/* TI-RESET: แก้ในหน้าแก้ไขแล้วบันทึก = ออกใหม่ด้วยเลขเดิมทันที (ไม่ผ่านร่าง) */}
-            {isLoading || header.isPaid || header.resetBlockReason ? (
+            {/* PAID-RESET (Pim 23/12/2569): รับเงินแล้วก็รีเซ็ตได้ — ข้อมูลรับเงินเก็บไว้ ตรวจ/แก้ในหน้าแก้ไข */}
+            {isLoading || header.resetBlockReason ? (
               <button
                 disabled
                 className="app-btn app-btn-secondary"
-                title={header.resetBlockReason || (header.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : undefined)}
+                title={header.resetBlockReason || undefined}
               >
                 🔄 รีเซ็ตเพื่อแก้ไข
               </button>
@@ -269,7 +272,7 @@ export function TaxInvoiceDetailClient({
                 onClick={() =>
                   resetToEdit.open({
                     docLabel: `ใบกำกับภาษี ${header.docNumber}`,
-                    summary: taxInvoiceResetSummaryText(header.docNumber),
+                    summary: taxInvoiceResetSummaryText(header.docNumber, header.isPaid),
                     editHref: `/tax-invoices/${taxInvoiceId}/edit`,
                   })
                 }
@@ -440,7 +443,6 @@ export function TaxInvoiceDetailClient({
               <tr>
                 <th style={{ width: "40px" }}>#</th>
                 <th>รายละเอียด</th>
-                <th style={{ width: "80px" }}>ประเภท</th>
                 <th className="text-right" style={{ width: "80px" }}>
                   จำนวน
                 </th>
@@ -460,10 +462,10 @@ export function TaxInvoiceDetailClient({
                 <tr key={l.lineId}>
                   <td className="text-center">{l.lineNumber}</td>
                   <td>{l.description}</td>
-                  <td className="text-center" style={{ fontSize: "0.75rem" }}>
-                    {l.expenseNature === "goods" ? "สินค้า" : "บริการ"}
+                  <td className="text-right num">
+                    {l.quantity}
+                    {l.unit ? ` ${l.unit}` : ""}
                   </td>
-                  <td className="text-right num">{l.quantity}</td>
                   <td className="text-right num">{formatTHB(l.unitPrice)}</td>
                   <td className="text-right num">
                     {l.discountPercent > 0 ? `${l.discountPercent}%` : "-"}
@@ -561,6 +563,11 @@ export function TaxInvoiceDetailClient({
           <div className="app-card-header">
             <h2 className="app-card-title">💰 บันทึกการชำระเงิน</h2>
           </div>
+          {tiPaymentMismatch(header) && (
+            <div className="app-error-msg" role="alert">
+              ⚠️ {TI_PAYMENT_MISMATCH_TEXT}
+            </div>
+          )}
           <div className="app-form-grid cols-2" style={{ fontSize: "0.875rem" }}>
             <div>
               <div>
@@ -711,6 +718,12 @@ export function TaxInvoiceDetailClient({
             >
               เลขใบที่ยกเลิกจะคงในลำดับ — ห้ามนำกลับมาใช้ใหม่
               (ตามประมวลรัษฎากร). กรุณาระบุเหตุผลให้ชัดเจน
+              {header.isPaid && (
+                <>
+                  <br />
+                  {voidPaidNote(header.paidAmount)}
+                </>
+              )}
             </p>
             <textarea
               value={voidReason}
@@ -759,21 +772,7 @@ export function TaxInvoiceDetailClient({
           docNumber={header.docNumber}
           subtotal={header.subtotal}
           grandTotal={header.grandTotal}
-          initial={
-            header.isPaid
-              ? {
-                  paidDate: header.paidDate,
-                  paymentMethod: header.paymentMethod,
-                  paidAmount: header.paidAmount,
-                  whtPercent: header.paymentWHTPercent,
-                  whtAmount: header.paymentWHTAmount,
-                  adjustmentAmount: header.paymentAdjustmentAmount,
-                  adjustmentNote: header.paymentAdjustmentNote,
-                  paymentEvidenceUrl: header.paymentEvidenceUrl,
-                  whtCertUrl: header.whtCertUrl,
-                }
-              : undefined
-          }
+          initial={tiPaymentInitialFromHeader(header)}
           docWhtPercent={header.whtPercent}
           onClose={() => setShowPaymentModal(false)}
           onSuccess={() => {

@@ -2,16 +2,19 @@
 
 // ===========================================
 // BULK-01: ดาวน์โหลดเอกสารขายหลายใบในครั้งเดียว (ใบวางบิล/ใบแจ้งหนี้ · ใบเสร็จรับเงิน · ใบกำกับภาษี)
-//   แต่ละใบ: เปิดหน้าเอกสารใน iframe ซ่อน (?bulk=1) → หน้านั้นสร้าง PDF ด้วยวิธีเดียวกับปุ่ม "ดาวน์โหลด PDF"
-//   แล้วส่งไฟล์กลับ (ไม่บันทึก Drive) → รวมเป็น ZIP หรือรวมเป็น PDF ไฟล์เดียว → ดาวน์โหลดครั้งเดียว
-//   ทำทีละใบ (กันเบราว์เซอร์อืด/หน่วยความจำ) · ใบที่ล้มข้ามไป และแจ้งรายชื่อ
+// BULK-03 (Pim 23/12/2569): แต่ละใบ ① ไฟล์ใน Drive ที่ตรงกับข้อมูลปัจจุบัน (เร็ว + ไฟล์เดียวกับที่ส่งลูกค้า)
+//   ② ไม่มี/ไฟล์เก่า → เปิดหน้าเอกสารใน iframe ซ่อน (?bulk=1) สร้าง PDF วิธีเดียวกับปุ่ม "ดาวน์โหลด PDF"
+//   ใบที่สร้างไม่สำเร็จ ลองใหม่อีกรอบท้ายคิว · แจ้งเหตุผลรายใบ
+//   รวมเป็น ZIP / PDF ไฟล์เดียว / สั่งพิมพ์ทั้งชุดครั้งเดียว — เรียงตามเลขที่ จากน้อยไปมาก (ลำดับกองกระดาษ)
 // ===========================================
 
 import { makeZip, uniqueFileNames } from "./zip-store";
+import { compareDocNumberAsc } from "@/lib/doc-number-order";
+import { printPdfBytes } from "./print-pdf";
 
 export type BulkDocKind = "billing" | "receipt" | "tax-invoice";
 export type BulkItem = { id: string; name: string };
-export type BulkMode = "zip" | "merged";
+export type BulkMode = "zip" | "merged" | "print";
 export type BulkProgress = { done: number; total: number; current: string };
 
 const MESSAGE = "doc-bulk-pdf"; // ตรงกับ BULK_PDF_MESSAGE ใน drive-save-status.tsx
@@ -28,7 +31,23 @@ export function bulkLimitError(count: number): string | null {
     ? `เลือกได้สูงสุด ${MAX_BULK_DOCS} ใบต่อครั้ง (เลือกอยู่ ${count} ใบ) — แบ่งดาวน์โหลดเป็นชุด เช่น กรองตามเดือนก่อน`
     : null;
 }
-const PER_DOC_TIMEOUT_MS = 60_000;
+const PER_DOC_TIMEOUT_MS = 90_000;
+
+/** ① ไฟล์ใน Drive ที่ตรงกับข้อมูลปัจจุบัน · null = ไม่มี/เก่า/อ่านไม่ได้ (ไปสร้างใหม่) */
+async function fetchDrivePdf(kind: BulkDocKind, id: string): Promise<Uint8Array | null> {
+  try {
+    const res = await fetch(`/api/documents/sales-pdf?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!res.ok || !(res.headers.get("content-type") || "").includes("application/pdf")) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    // ต้องขึ้นต้นด้วย %PDF
+    return bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 ? bytes : null;
+  } catch {
+    return null;
+  }
+}
 
 /** สร้าง PDF ของเอกสาร 1 ใบผ่าน iframe ซ่อน */
 export function renderDocPdf(kind: BulkDocKind, id: string): Promise<Uint8Array> {
@@ -79,37 +98,77 @@ export async function bulkDownloadDocs(params: {
   fileLabel: string;
   onProgress?: (p: BulkProgress) => void;
   signal?: { cancelled: boolean };
-}): Promise<{ downloaded: number; failed: { name: string; error: string }[]; cancelled: boolean }> {
-  const { kind, items, mode, fileLabel, onProgress, signal } = params;
-  const limitError = bulkLimitError(items.length);
+}): Promise<{
+  downloaded: number;
+  failed: { name: string; error: string }[];
+  cancelled: boolean;
+  /** โหมดพิมพ์: ลิงก์ไฟล์ที่รวมแล้ว (เผื่อหน้าต่างพิมพ์ไม่ขึ้น) · fromDrive = จำนวนใบที่ใช้ไฟล์จาก Drive */
+  printUrl?: string;
+  printed?: boolean;
+  fromDrive: number;
+}> {
+  const { kind, mode, fileLabel, onProgress, signal } = params;
+  const limitError = bulkLimitError(params.items.length);
   if (limitError) throw new Error(limitError);
+  // เรียงตามเลขที่ น้อย → มาก (พิมพ์ออกมาเรียงตามลำดับ) · ไม่มีเลข = ท้าย
+  const items = [...params.items].sort((a, b) => compareDocNumberAsc(a.name, b.name));
   const names = uniqueFileNames(items.map((i) => i.name));
-  const files: { name: string; data: Uint8Array }[] = [];
-  const failed: { name: string; error: string }[] = [];
+  const data: (Uint8Array | null)[] = items.map(() => null);
+  const errors: string[] = items.map(() => "");
+  const cancelled = () => ({ downloaded: 0, failed: [], cancelled: true, fromDrive: 0 });
+  let fromDrive = 0;
+  let step = 0;
+  const total = items.length;
+  // รอบแรก: Drive ก่อน แล้วค่อยสร้าง · รอบสอง: ลองสร้างใหม่เฉพาะใบที่พลาด (หน้าเอกสารโหลดช้า/ชีตติดโควตาชั่วคราว)
   for (let i = 0; i < items.length; i++) {
-    if (signal?.cancelled) return { downloaded: 0, failed, cancelled: true };
-    onProgress?.({ done: i, total: items.length, current: items[i].name });
+    if (signal?.cancelled) return cancelled();
+    onProgress?.({ done: step, total, current: items[i].name });
+    const drive = await fetchDrivePdf(kind, items[i].id);
+    if (drive) {
+      data[i] = drive;
+      fromDrive++;
+    } else {
+      try {
+        data[i] = await renderDocPdf(kind, items[i].id);
+      } catch (err) {
+        errors[i] = err instanceof Error ? err.message : String(err);
+      }
+    }
+    step++;
+  }
+  for (let i = 0; i < items.length; i++) {
+    if (data[i]) continue;
+    if (signal?.cancelled) return cancelled();
+    onProgress?.({ done: step, total, current: `ลองใหม่ ${items[i].name}` });
     try {
-      files.push({ name: names[i], data: await renderDocPdf(kind, items[i].id) });
+      data[i] = await renderDocPdf(kind, items[i].id);
+      errors[i] = "";
     } catch (err) {
-      failed.push({ name: items[i].name || items[i].id, error: err instanceof Error ? err.message : String(err) });
+      errors[i] = err instanceof Error ? err.message : String(err);
     }
   }
-  onProgress?.({ done: items.length, total: items.length, current: "" });
-  if (signal?.cancelled) return { downloaded: 0, failed, cancelled: true };
-  if (files.length === 0) return { downloaded: 0, failed, cancelled: false };
+  onProgress?.({ done: total, total, current: "" });
+  if (signal?.cancelled) return cancelled();
+  const files = items.flatMap((_, i) => (data[i] ? [{ name: names[i], data: data[i] as Uint8Array }] : []));
+  const failed = items.flatMap((it, i) => (data[i] ? [] : [{ name: it.name || it.id, error: errors[i] || "สร้าง PDF ไม่สำเร็จ" }]));
+  if (files.length === 0) return { downloaded: 0, failed, cancelled: false, fromDrive };
 
   if (mode === "zip") {
     triggerDownload(makeZip(files), `${fileLabel}.zip`, "application/zip");
-  } else {
-    const { PDFDocument } = await import("pdf-lib");
-    const merged = await PDFDocument.create();
-    for (const f of files) {
-      const src = await PDFDocument.load(f.data);
-      const pages = await merged.copyPages(src, src.getPageIndices());
-      pages.forEach((pg) => merged.addPage(pg));
-    }
-    triggerDownload(await merged.save(), `${fileLabel}.pdf`, "application/pdf");
+    return { downloaded: files.length, failed, cancelled: false, fromDrive };
   }
-  return { downloaded: files.length, failed, cancelled: false };
+  const { PDFDocument } = await import("pdf-lib");
+  const merged = await PDFDocument.create();
+  for (const f of files) {
+    const src = await PDFDocument.load(f.data);
+    const pages = await merged.copyPages(src, src.getPageIndices());
+    pages.forEach((pg) => merged.addPage(pg));
+  }
+  const bytes = await merged.save();
+  if (mode === "print") {
+    const r = await printPdfBytes(bytes);
+    return { downloaded: files.length, failed, cancelled: false, fromDrive, printUrl: r.url, printed: r.ok };
+  }
+  triggerDownload(bytes, `${fileLabel}.pdf`, "application/pdf");
+  return { downloaded: files.length, failed, cancelled: false, fromDrive };
 }

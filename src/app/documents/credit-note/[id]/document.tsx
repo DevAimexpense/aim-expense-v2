@@ -7,11 +7,12 @@
 //   · ภาษีของผลต่าง · คำอธิบายเหตุ · ต้นฉบับ/สำเนา
 // ===========================================
 
+import { SalesDocSheetStyle } from "@/components/documents/sales-doc-sheet-style";
+import { PrintPdfButton } from "@/components/documents/print-pdf-button";
 import { useState } from "react";
 import { DriveSaveStatus, type DriveSaveProps } from "@/components/documents/drive-save-status";
 import { buildDocPagesPdf } from "@/lib/utils/sales-doc-autosave";
 import { formatDate } from "@/lib/utils/date";
-import { branchDisplay } from "@/lib/branch-label";
 
 type Props = {
   driveSave: DriveSaveProps;
@@ -24,6 +25,8 @@ type Props = {
     logoUrl: string | null;
     signatureUrl: string | null;
     signatoryName: string | null;
+    /** DOC-COLOR: สีเอกสารที่องค์กรเลือก · null = สีเดิม */
+    docColor?: string | null;
   };
   note: {
     kind: "credit" | "debit";
@@ -64,10 +67,14 @@ function NotePage({ copyType, org, note }: { copyType: "original" | "copy" } & O
             // eslint-disable-next-line @next/next/no-img-element
             <img src={org.logoUrl} alt="" className="cn-logo" />
           )}
-          <div className="cn-company">{org.name}</div>
+          {/* BRANCH-NAME: สาขาต่อท้ายชื่อ — ไม่พิมพ์คู่เลขผู้เสียภาษี */}
+          <div className="cn-company">
+            {org.name}
+            {org.branchInfo ? ` (${org.branchInfo})` : ""}
+          </div>
           <div className="cn-line">{org.address}</div>
           <div className="cn-line">
-            เลขประจำตัวผู้เสียภาษี {org.taxId || "-"} · {org.branchInfo}
+            เลขประจำตัวผู้เสียภาษี {org.taxId || "-"}
           </div>
           {org.phone && <div className="cn-line">โทร {org.phone}</div>}
         </div>
@@ -87,11 +94,11 @@ function NotePage({ copyType, org, note }: { copyType: "original" | "copy" } & O
       <div className="cn-box">
         <div>
           <strong>ลูกค้า:</strong> {note.customerName}
+          {note.customerBranch ? ` (${note.customerBranch})` : ""}
         </div>
         <div>{note.customerAddress}</div>
         <div>
           เลขประจำตัวผู้เสียภาษี {note.customerTaxId || "-"}
-          {note.customerBranch ? ` · ${branchDisplay(note.customerBranch)}` : ""}
         </div>
       </div>
 
@@ -144,9 +151,12 @@ function NotePage({ copyType, org, note }: { copyType: "original" | "copy" } & O
 
       <div className="cn-sign">
         <div>
-          {org.signatureUrl && (
+          {org.signatureUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={org.signatureUrl} alt="" className="cn-signature" />
+          ) : (
+            // PDF-02: ไม่มีลายเซ็นในระบบ → เว้นเส้นให้เซ็นมือ เหมือนเอกสารขายอื่น
+            <div style={{ marginBottom: "0.375rem" }}>ลงชื่อ ..................................................</div>
           )}
           <div>({org.signatoryName || note.preparedBy || "ผู้มีอำนาจลงนาม"})</div>
           <div className="cn-line">ผู้ออกเอกสาร</div>
@@ -180,9 +190,8 @@ export function CreditNoteDocument({ driveSave, org, note }: Props) {
         <button onClick={() => window.close()} className="app-btn app-btn-secondary">
           ✕ ปิด
         </button>
-        <button onClick={() => window.print()} className="app-btn app-btn-secondary">
-          🖨️ พิมพ์
-        </button>
+        {/* PRINT-01: พิมพ์จาก PDF ชุดเดียวกับไฟล์ที่บันทึก/ดาวน์โหลด */}
+        <PrintPdfButton />
         <button onClick={download} disabled={state === "busy"} className="app-btn app-btn-primary">
           {state === "busy" ? "กำลังสร้าง PDF..." : state === "error" ? "💾 ลองอีกครั้ง" : "💾 ดาวน์โหลด PDF"}
         </button>
@@ -219,7 +228,7 @@ export function CreditNoteDocument({ driveSave, org, note }: Props) {
           gap: 1.25rem;
           padding-bottom: 1rem;
           margin-bottom: 1rem;
-          border-bottom: 2px solid #b91c1c;
+          border-bottom: 2px solid var(--doc-accent, #334155);
         }
         .cn-logo {
           max-height: 56px;
@@ -239,7 +248,7 @@ export function CreditNoteDocument({ driveSave, org, note }: Props) {
         .cn-title {
           font-size: 1.5rem;
           font-weight: 800;
-          color: #b91c1c;
+          color: var(--doc-accent, #334155);
         }
         .cn-title-en {
           font-size: 0.75rem;
@@ -257,7 +266,7 @@ export function CreditNoteDocument({ driveSave, org, note }: Props) {
           border-radius: 0.25rem;
         }
         .cn-original {
-          color: #b91c1c;
+          color: var(--doc-accent, #334155);
         }
         .cn-copy {
           color: #b45309;
@@ -312,6 +321,7 @@ export function CreditNoteDocument({ driveSave, org, note }: Props) {
           }
         }
       `}</style>
+      <SalesDocSheetStyle accent="#334155" color={org.docColor} />
     </>
   );
 }

@@ -10,6 +10,8 @@
 // Linkage: SourceBillingID OR SourceQuotationID (optional — direct sale OK)
 // ===========================================
 
+import { customerBranchSnapshot } from "@/lib/branch-label";
+import { byDocNumberDesc } from "@/lib/doc-number-order";
 import { roundMoney } from "@/lib/money";
 import { printedPreparerName } from "../lib/preparer-name";
 import { z } from "zod";
@@ -42,6 +44,7 @@ const TaxInvoiceLineInput = z.object({
   description: z.string().min(1, "กรุณากรอกรายละเอียด").max(500),
   expenseNature: z.enum(["goods", "service"]).default("service"),
   quantity: z.number().min(0.01, "จำนวนต้องมากกว่า 0"),
+  unit: z.string().trim().max(20, "หน่วยยาวไม่เกิน 20 ตัวอักษร").optional(), // UNIT-01 ไม่บังคับ
   unitPrice: z.number().min(0),
   discountPercent: z.number().min(0).max(100).default(0),
   notes: z.string().max(200).optional(),
@@ -221,6 +224,7 @@ function shapeLine(r: Record<string, string>) {
     description: r.Description || "",
     expenseNature: (r.ExpenseNature || "service") as "goods" | "service",
     quantity: parseFloat(r.Quantity) || 0,
+    unit: r.Unit || "",
     unitPrice: parseFloat(r.UnitPrice) || 0,
     discountPercent: parseFloat(r.DiscountPercent) || 0,
     lineTotal: parseFloat(r.LineTotal) || 0,
@@ -365,15 +369,8 @@ export const taxInvoiceRouter = router({
         return true;
       });
 
-      filtered.sort((a, b) => {
-        // Issued docs first (by doc number desc), then drafts (by createdAt desc)
-        const aIssued = a.Status === "issued";
-        const bIssued = b.Status === "issued";
-        if (aIssued !== bIssued) return aIssued ? -1 : 1;
-        const d = (b.DocDate || "").localeCompare(a.DocDate || "");
-        if (d !== 0) return d;
-        return (b.CreatedAt || "").localeCompare(a.CreatedAt || "");
-      });
+      // SORT-01: เรียงตามเลขที่ใบกำกับ (ใหม่ → เก่า) รวมใบที่ยกเลิก · ร่างเก่าที่ยังไม่มีเลขอยู่ท้าย
+      filtered.sort(byDocNumberDesc());
 
       // UX-02: เหตุผลที่รีเซ็ตไม่ได้ — ให้เมนูปิดปุ่มพร้อมบอกเหตุผล (server ตรวจซ้ำตอนกดอยู่แล้ว)
       // อ่านไม่ได้ → ไม่บอกล่วงหน้า (ปุ่มยังกดได้ server ปฏิเสธเอง)
@@ -483,6 +480,7 @@ export const taxInvoiceRouter = router({
             description: (l.Description || "") as string,
             expenseNature: "service" as "goods" | "service",
             quantity: parseFloat(l.Quantity) || 0,
+            unit: (l.Unit || "") as string,
             unitPrice: parseFloat(l.UnitPrice) || 0,
             discountPercent: parseFloat(l.DiscountPercent) || 0,
             notes: (l.Notes || "") as string,
@@ -574,10 +572,7 @@ export const taxInvoiceRouter = router({
             CustomerID: customer.CustomerID,
             CustomerNameSnapshot: customer.CustomerName || "",
             CustomerTaxIdSnapshot: customer.TaxID || "",
-            CustomerBranchSnapshot: branchLabelOf(
-              customer.BranchType || "",
-              customer.BranchNumber || "",
-            ),
+            ...customerBranchSnapshot(customer), // BRANCH-NAME
             CustomerAddressSnapshot: customer.Address || customer.BillingAddress || "",
             IssuerBranchSnapshot: issuer.branchLabel,
             IssuerAddressSnapshot: issuer.address,
@@ -613,6 +608,7 @@ export const taxInvoiceRouter = router({
               Description: l.description,
               ExpenseNature: l.expenseNature,
               Quantity: l.quantity,
+              Unit: l.unit || "",
               UnitPrice: l.unitPrice,
               DiscountPercent: l.discountPercent,
               LineTotal: totals.lineTotals[i],
@@ -757,10 +753,7 @@ export const taxInvoiceRouter = router({
             CustomerID: customer.CustomerID,
             CustomerNameSnapshot: customer.CustomerName || "",
             CustomerTaxIdSnapshot: customer.TaxID || "",
-            CustomerBranchSnapshot: branchLabelOf(
-              customer.BranchType || "",
-              customer.BranchNumber || "",
-            ),
+            ...customerBranchSnapshot(customer), // BRANCH-NAME
             CustomerAddressSnapshot:
               customer.Address || customer.BillingAddress || "",
             EventID: input.eventId || "",
@@ -790,6 +783,7 @@ export const taxInvoiceRouter = router({
             Description: l.description,
             ExpenseNature: l.expenseNature,
             Quantity: l.quantity,
+            Unit: l.unit || "",
             UnitPrice: l.unitPrice,
             DiscountPercent: l.discountPercent,
             LineTotal: totals.lineTotals[i],
@@ -1225,10 +1219,7 @@ export const taxInvoiceRouter = router({
             billing.CustomerNameSnapshot || customer.CustomerName,
           CustomerTaxIdSnapshot:
             billing.CustomerTaxIdSnapshot || customer.TaxID || "",
-          CustomerBranchSnapshot: branchLabelOf(
-            customer.BranchType || "",
-            customer.BranchNumber || "",
-          ),
+          ...customerBranchSnapshot(customer), // BRANCH-NAME
           // SALE-09: ใบกำกับต้องใช้ที่อยู่ตาม ภ.พ.20 ของผู้ซื้อ (Address) — ใบวางบิล snapshot "ที่อยู่ส่งบิล"
           CustomerAddressSnapshot:
             customer.Address ||
@@ -1270,6 +1261,7 @@ export const taxInvoiceRouter = router({
             Description: bl.Description || "",
             ExpenseNature: "service", // default — user can edit before issue
             Quantity: parseFloat(bl.Quantity) || 0,
+            Unit: bl.Unit || "",
             UnitPrice: parseFloat(bl.UnitPrice) || 0,
             DiscountPercent: parseFloat(bl.DiscountPercent) || 0,
             LineTotal: parseFloat(bl.LineTotal) || 0,
@@ -1384,10 +1376,7 @@ export const taxInvoiceRouter = router({
             quotation.CustomerNameSnapshot || customer.CustomerName,
           CustomerTaxIdSnapshot:
             quotation.CustomerTaxIdSnapshot || customer.TaxID || "",
-          CustomerBranchSnapshot: branchLabelOf(
-            customer.BranchType || "",
-            customer.BranchNumber || "",
-          ),
+          ...customerBranchSnapshot(customer), // BRANCH-NAME
           // SALE-09: ที่อยู่ตาม ภ.พ.20 (Address) ก่อนที่อยู่ส่งบิลที่ใบเสนอราคา snapshot ไว้
           CustomerAddressSnapshot:
             customer.Address ||
@@ -1426,6 +1415,7 @@ export const taxInvoiceRouter = router({
             Description: ql.Description || "",
             ExpenseNature: "service",
             Quantity: parseFloat(ql.Quantity) || 0,
+            Unit: ql.Unit || "",
             UnitPrice: parseFloat(ql.UnitPrice) || 0,
             DiscountPercent: parseFloat(ql.DiscountPercent) || 0,
             LineTotal: parseFloat(ql.LineTotal) || 0,

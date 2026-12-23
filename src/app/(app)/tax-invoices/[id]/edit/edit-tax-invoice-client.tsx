@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ResetReasonGate, useResetReason } from "@/components/documents/reset-to-edit";
 import { taxInvoiceResetSummaryText } from "@/lib/doc-reset-text";
+import { tiPaymentInitialFromHeader } from "../../payment-fields";
 import { trpc } from "@/lib/trpc/client";
 import {
   NewTaxInvoiceClient,
@@ -79,7 +80,7 @@ export function EditTaxInvoiceClient({
   if (issued && resetReason === null) {
     return (
       <ResetReasonGate
-        target={{ docLabel: `ใบกำกับภาษี ${header.docNumber}`, summary: taxInvoiceResetSummaryText(header.docNumber) }}
+        target={{ docLabel: `ใบกำกับภาษี ${header.docNumber}`, summary: taxInvoiceResetSummaryText(header.docNumber, header.isPaid) }}
         cancelHref={`/tax-invoices/${taxInvoiceId}`}
         onConfirm={setResetReason}
       />
@@ -101,6 +102,7 @@ export function EditTaxInvoiceClient({
       description: l.description,
       expenseNature: l.expenseNature,
       quantity: l.quantity,
+      unit: l.unit || "",
       unitPrice: l.unitPrice,
       discountPercent: l.discountPercent,
       notes: l.notes,
@@ -122,6 +124,8 @@ export function EditTaxInvoiceClient({
       sourcePaidAmount={srcBilling.data?.header.paidAmount || 0}
       resetReason={issued ? resetReason || undefined : undefined}
       reissueNumber={issued ? header.docNumber : undefined}
+      // PAID-RESET: ใบที่รับเงินแล้ว → ช่องรับชำระเปิดพร้อมค่าเดิม บันทึกครั้งเดียวได้ทั้งเอกสารและการรับเงิน
+      paymentInitial={issued ? tiPaymentInitialFromHeader(header) : undefined}
     />
   );
 }

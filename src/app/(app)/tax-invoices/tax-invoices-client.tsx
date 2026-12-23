@@ -6,6 +6,7 @@ import { BulkDownloadBar } from "@/components/documents/bulk-download-bar";
 import { useEffect, useMemo, useState } from "react";
 import { useResetToEdit } from "@/components/documents/reset-to-edit";
 import { taxInvoiceResetSummaryText } from "@/lib/doc-reset-text";
+import { tiPaymentMismatch, voidPaidNote } from "@/lib/ti-payment-check";
 import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
@@ -94,6 +95,7 @@ const isResetDraft = (r: Pick<Row, "status" | "docNumber">) => r.status === "dra
 function displayStatus(r: Row): { label: string; tone: StatusTone } {
   if (r.status === "void") return { label: "ยกเลิก", tone: "muted" };
   if (r.status === "draft") return isResetDraft(r) ? { label: "กำลังแก้ไข", tone: "edit" } : { label: "ร่าง", tone: "neutral" };
+  if (r.isPaid && tiPaymentMismatch(r)) return { label: "รับเงินแล้ว · ยอดไม่ตรง", tone: "warn" }; // PAID-RESET
   return r.isPaid ? { label: "รับเงินแล้ว", tone: "success" } : { label: "รอรับเงิน", tone: "info" };
 }
 
@@ -243,9 +245,11 @@ export function TaxInvoicesClient() {
       {
         key: "pay",
         icon: "💰",
-        label: r.isPaid ? "แก้ไขการรับเงิน" : "เก็บเงิน",
+        label: r.isPaid ? "แก้ไขข้อมูลการเก็บเงิน" : "เก็บเงิน",
         hint: r.isPaid
-          ? `รับแล้ว ${formatTHB(r.paidAmount)}${r.paidDate ? ` · ${formatDate(r.paidDate)}` : ""}`
+          ? tiPaymentMismatch(r)
+            ? `⚠️ ยอดรับ ${formatTHB(r.paidAmount)} ไม่ตรงกับยอดเอกสาร — กดเพื่อแก้`
+            : `รับแล้ว ${formatTHB(r.paidAmount)}${r.paidDate ? ` · ${formatDate(r.paidDate)}` : ""}`
           : "บันทึกรับเงิน / หัก ณ ที่จ่าย",
         onSelect: () => openDialog({ kind: "pay", row: r }),
       },
@@ -254,12 +258,12 @@ export function TaxInvoicesClient() {
         icon: "🔄",
         label: "รีเซ็ตเพื่อแก้ไข",
         hint: "แก้แล้วบันทึก = ออกใหม่ด้วยเลขเดิม",
-        disabledReason: r.resetBlockReason || (r.isPaid ? "รับเงินแล้ว — ใช้ใบลดหนี้/เพิ่มหนี้แทน" : undefined),
+        disabledReason: r.resetBlockReason || undefined, // PAID-RESET: รับเงินแล้วก็รีเซ็ตได้ (ข้อมูลรับเงินเก็บไว้)
         // RESET-POPUP: กรอกเหตุผลใน popup ก่อน แล้วไปหน้าแก้ไข
         onSelect: () =>
           resetToEdit.open({
             docLabel: `ใบกำกับภาษี ${r.docNumber}`,
-            summary: taxInvoiceResetSummaryText(r.docNumber),
+            summary: taxInvoiceResetSummaryText(r.docNumber, r.isPaid),
             editHref: `/tax-invoices/${r.taxInvoiceId}/edit`,
           }),
       },
@@ -330,9 +334,15 @@ export function TaxInvoicesClient() {
             กดที่สถานะในแถวเพื่อเก็บเงิน รีเซ็ตเพื่อแก้ไข หรือยกเลิก — เลขเรียงต่อเนื่องตามประมวลรัษฎากร
           </p>
         </div>
-        <Link href="/tax-invoices/new" className="app-btn app-btn-primary">
-          + สร้างใบกำกับภาษี
-        </Link>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          {/* BULK-IMPORT: สร้างหลายใบจากไฟล์ template */}
+          <Link href="/sales-import?type=tax_invoice" className="app-btn app-btn-secondary">
+            📥 นำเข้าจากไฟล์
+          </Link>
+          <Link href="/tax-invoices/new" className="app-btn app-btn-primary">
+            + สร้างใบกำกับภาษี
+          </Link>
+        </div>
       </div>
 
       {error && <div className="app-error-msg">{error}</div>}
@@ -539,7 +549,17 @@ export function TaxInvoicesClient() {
       {dialog?.kind === "void" && (
         <ReasonDialog
           title={`ยกเลิกใบกำกับภาษี ${dialog.row.docNumber}`}
-          description="เลขที่ยกเลิกจะคงอยู่ในลำดับ ห้ามนำกลับมาใช้ (ตามประมวลรัษฎากร)"
+          description={
+            <>
+              เลขที่ยกเลิกจะคงอยู่ในลำดับ ห้ามนำกลับมาใช้ (ตามประมวลรัษฎากร)
+              {dialog.row.isPaid && (
+                <>
+                  <br />
+                  {voidPaidNote(dialog.row.paidAmount)}
+                </>
+              )}
+            </>
+          }
           placeholder="เช่น ลูกค้ายกเลิกการสั่งซื้อ"
           confirmLabel="ยืนยันยกเลิก"
           danger

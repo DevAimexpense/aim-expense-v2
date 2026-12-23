@@ -3,6 +3,7 @@
 // (window.print() + html2canvas-based PDF download)
 // ===========================================
 
+import { readDocColor } from "@/lib/doc-color";
 import { printedPreparerName } from "@/server/lib/preparer-name";
 import { printedVersion } from "@/lib/pdf-version";
 import { notFound, redirect } from "next/navigation";
@@ -12,6 +13,7 @@ import { requireCompanyOrg } from "@/lib/auth/require-plan";
 import { getSheetsService, ensureTabsCached } from "@/server/lib/sheets-context";
 import { SHEET_TABS } from "@/server/services/google-sheets.service";
 import { prisma } from "@/lib/prisma";
+import { customerBranchText, issuerBranchText, orgBranchFallback } from "@/lib/branch-label";
 import { isDocInScope } from "@/server/lib/doc-scope";
 import { readReceiptMode } from "@/lib/org-settings";
 import { TaxInvoiceDocument } from "./document";
@@ -46,6 +48,7 @@ export default async function TaxInvoiceDocumentPage({
         taxId: true,
         address: true,
         phone: true,
+        entityType: true,
         branchType: true,
         branchNumber: true,
         logoUrl: true,
@@ -99,14 +102,15 @@ export default async function TaxInvoiceDocumentPage({
         taxId: org.taxId,
         address: header.IssuerAddressSnapshot || org.address || "",
         phone: org.phone || "",
+        // BRANCH-NAME: "(สำนักงานใหญ่)" / "(สาขาที่ 00001 คลองเตย)" ต่อท้ายชื่อ · บุคคลธรรมดาไม่มีสาขา
         branchInfo:
-          header.IssuerBranchSnapshot ||
-          (org.branchType === "Branch" && org.branchNumber
-            ? `สาขา ${org.branchNumber.padStart(5, "0")}`
-            : "สำนักงานใหญ่ (00000)"),
+          org.entityType === "personal"
+            ? ""
+            : issuerBranchText(header.IssuerBranchSnapshot) || orgBranchFallback(org),
         logoUrl: org.logoUrl,
         signatureUrl: org.signatureUrl,
         signatoryName: org.signatoryName,
+        docColor: readDocColor(org.settings), // DOC-COLOR
         combinedReceipt: readReceiptMode(org.settings) === "combined",
       }}
       header={{
@@ -115,7 +119,7 @@ export default async function TaxInvoiceDocumentPage({
         status: header.Status || "draft",
         customerName: header.CustomerNameSnapshot,
         customerTaxId: header.CustomerTaxIdSnapshot,
-        customerBranch: header.CustomerBranchSnapshot || "",
+        customerBranch: customerBranchText(header.CustomerTaxIdSnapshot, header.CustomerBranchSnapshot, header.CustomerBranchNameSnapshot), // BRANCH-NAME: ข้อความพร้อมพิมพ์
         customerAddress: header.CustomerAddressSnapshot,
         projectName: header.ProjectName || "",
         subtotal: parseFloat(header.Subtotal) || 0,
@@ -131,12 +135,21 @@ export default async function TaxInvoiceDocumentPage({
         issuedAt: header.IssuedAt || "",
         voidedAt: header.VoidedAt || "",
         voidReason: header.VoidReason || "",
+        // PAY-BOX: บันทึกรับเงินแล้วเท่านั้น
+        ...(parseFloat(header.PaidAmount) > 0
+          ? {
+              paymentMethod: header.PaymentMethod || "",
+              paidDate: header.PaidDate || "",
+              paidAmount: parseFloat(header.PaidAmount) || 0,
+            }
+          : {}),
       }}
       lines={lines.map((l) => ({
         lineNumber: parseInt(l.LineNumber, 10) || 0,
         description: l.Description || "",
         expenseNature: (l.ExpenseNature as "goods" | "service") || "service",
         quantity: parseFloat(l.Quantity) || 0,
+        unit: l.Unit || "", // UNIT-01
         unitPrice: parseFloat(l.UnitPrice) || 0,
         discountPercent: parseFloat(l.DiscountPercent) || 0,
         lineTotal: parseFloat(l.LineTotal) || 0,

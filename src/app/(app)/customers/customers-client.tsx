@@ -120,7 +120,7 @@ export function CustomersClient() {
                   </td>
                   <td>
                     {c.branchType === "Branch"
-                      ? `สาขา ${c.branchNumber}`
+                      ? `สาขาที่ ${c.branchNumber}${c.branchName ? ` ${c.branchName}` : ""}`
                       : "สำนักงานใหญ่"}
                   </td>
                   <td className="text-center">
@@ -186,6 +186,7 @@ interface CustomerForm {
   taxId: string;
   branchType: "HQ" | "Branch";
   branchNumber: string;
+  branchName: string;
   isVAT: boolean;
   contactPerson: string;
   phone: string;
@@ -208,6 +209,7 @@ function CustomerModal({
     taxId: string;
     branchType: "HQ" | "Branch";
     branchNumber: string;
+    branchName: string;
     isVAT: boolean;
     contactPerson: string;
     phone: string;
@@ -232,6 +234,7 @@ function CustomerModal({
     taxId: customer?.taxId || "",
     branchType: customer?.branchType || "HQ",
     branchNumber: customer?.branchNumber || "",
+    branchName: customer?.branchName || "",
     isVAT: customer?.isVAT || false,
     contactPerson: customer?.contactPerson || "",
     phone: customer?.phone || "",
@@ -262,6 +265,7 @@ function CustomerModal({
           form.branchType === "Branch"
             ? form.branchNumber.trim() || undefined
             : undefined,
+        branchName: form.branchType === "Branch" ? form.branchName.trim() : undefined,
         isVAT: form.isVAT,
         contactPerson: form.contactPerson.trim() || undefined,
         phone: form.phone.trim() || undefined,
@@ -422,6 +426,20 @@ function CustomerModal({
                 </div>
               )}
             </div>
+            {form.branchType === "Branch" && (
+              <div className="app-form-group">
+                <label className="app-label">ชื่อสาขา</label>
+                <input
+                  type="text"
+                  value={form.branchName}
+                  onChange={(e) => setForm({ ...form, branchName: e.target.value })}
+                  placeholder="เช่น คลองเตย (ไม่บังคับ)"
+                  className="app-input"
+                  maxLength={100}
+                />
+                <p className="app-hint">พิมพ์บนเอกสารต่อท้ายชื่อ เช่น (สาขาที่ 00001 คลองเตย)</p>
+              </div>
+            )}
 
             <div className="app-form-grid cols-2">
               <div className="app-form-group">

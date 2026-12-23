@@ -23,7 +23,13 @@ export function BulkDownloadBar({
   onClear: () => void;
 }) {
   const [progress, setProgress] = useState<BulkProgress | null>(null);
-  const [result, setResult] = useState<{ ok: number; failed: { name: string; error: string }[] } | null>(null);
+  const [result, setResult] = useState<{
+    mode: BulkMode;
+    ok: number;
+    failed: { name: string; error: string }[];
+    fromDrive: number;
+    printUrl?: string;
+  } | null>(null);
   const cancelRef = useRef<{ cancelled: boolean } | null>(null);
   const running = progress !== null;
   const limitError = bulkLimitError(items.length); // BULK-02
@@ -44,9 +50,9 @@ export function BulkDownloadBar({
         onProgress: setProgress,
         signal,
       });
-      if (!r.cancelled) setResult({ ok: r.downloaded, failed: r.failed });
+      if (!r.cancelled) setResult({ mode, ok: r.downloaded, failed: r.failed, fromDrive: r.fromDrive, printUrl: r.printUrl });
     } catch (err) {
-      setResult({ ok: 0, failed: [{ name: "ทั้งหมด", error: err instanceof Error ? err.message : String(err) }] });
+      setResult({ mode, ok: 0, failed: [{ name: "ทั้งหมด", error: err instanceof Error ? err.message : String(err) }], fromDrive: 0 });
     } finally {
       setProgress(null);
       cancelRef.current = null;
@@ -74,7 +80,7 @@ export function BulkDownloadBar({
         {running ? (
           <>
             <span style={{ fontSize: "0.8125rem", color: "#1e3a8a" }} aria-live="polite">
-              กำลังสร้าง PDF {Math.min(progress.done + 1, progress.total)}/{progress.total}
+              กำลังเตรียม PDF {Math.min(progress.done + 1, progress.total)}/{progress.total}
               {progress.current ? ` · ${progress.current}` : ""}
             </span>
             <button
@@ -89,23 +95,33 @@ export function BulkDownloadBar({
           </>
         ) : (
           <>
+            {/* BULK-03: พิมพ์ทั้งชุดครั้งเดียว — รวมเป็นไฟล์เดียว เรียงตามเลขที่ แล้วเปิดหน้าต่างพิมพ์ */}
             <button
               type="button"
               className="app-btn app-btn-primary app-btn-sm"
               disabled={items.length === 0 || !!limitError}
-              onClick={() => run("zip")}
-              title="ไฟล์ ZIP — PDF แยกใบ ตั้งชื่อตามเลขที่เอกสาร"
+              onClick={() => run("print")}
+              title="รวมทุกใบเป็นไฟล์เดียว เรียงตามเลขที่ แล้วเปิดหน้าต่างพิมพ์"
             >
-              📦 ดาวน์โหลด ZIP ({items.length})
+              🖨️ พิมพ์ทั้งหมด ({items.length})
             </button>
             <button
               type="button"
               className="app-btn app-btn-secondary app-btn-sm"
               disabled={items.length === 0 || !!limitError}
               onClick={() => run("merged")}
-              title="รวมทุกใบเป็น PDF ไฟล์เดียว (เหมาะกับสั่งพิมพ์ทีเดียว)"
+              title="รวมทุกใบเป็น PDF ไฟล์เดียว เรียงตามเลขที่"
             >
               📄 รวมเป็น PDF เดียว
+            </button>
+            <button
+              type="button"
+              className="app-btn app-btn-secondary app-btn-sm"
+              disabled={items.length === 0 || !!limitError}
+              onClick={() => run("zip")}
+              title="ไฟล์ ZIP — PDF แยกใบ ตั้งชื่อตามเลขที่เอกสาร"
+            >
+              📦 ZIP แยกไฟล์
             </button>
             <button
               type="button"
@@ -138,17 +154,32 @@ export function BulkDownloadBar({
         </div>
       )}
       {result && (
-        <div style={{ fontSize: "0.8125rem", color: result.failed.length ? "#92400e" : "#166534" }} role="status">
-          {result.ok > 0 ? `✅ ดาวน์โหลด ${result.ok} ใบแล้ว` : "ไม่ได้ดาวน์โหลด"}
-          {result.failed.length > 0 && (
+        <div style={{ fontSize: "0.8125rem", color: result.failed.length ? "#92400e" : "#166534", lineHeight: 1.6 }} role="status">
+          {result.ok > 0
+            ? result.mode === "print"
+              ? `🖨️ เปิดหน้าต่างพิมพ์ ${result.ok} ใบแล้ว (เรียงตามเลขที่)`
+              : `✅ ดาวน์โหลด ${result.ok} ใบแล้ว (เรียงตามเลขที่)`
+            : "ไม่ได้ไฟล์เลย"}
+          {result.mode === "print" && result.printUrl && (
             <>
-              {" "}· สร้างไม่ได้ {result.failed.length} ใบ:{" "}
-              {result.failed
-                .slice(0, 5)
-                .map((f) => f.name)
-                .join(", ")}
-              {result.failed.length > 5 ? " …" : ""} — ลองเปิดเอกสารนั้นดูทีละใบ
+              {" "}·{" "}
+              <a href={result.printUrl} target="_blank" rel="noopener noreferrer">
+                หน้าต่างพิมพ์ไม่ขึ้น? กดเปิดไฟล์เพื่อพิมพ์
+              </a>
             </>
+          )}
+          {result.failed.length > 0 && (
+            <div>
+              ⚠️ ทำไม่ได้ {result.failed.length} ใบ (ลองแล้ว 2 รอบ):
+              <ul style={{ margin: "0.125rem 0 0", paddingLeft: "1.25rem" }}>
+                {result.failed.slice(0, 10).map((f) => (
+                  <li key={f.name}>
+                    {f.name} — {f.error}
+                  </li>
+                ))}
+                {result.failed.length > 10 && <li>…และอีก {result.failed.length - 10} ใบ</li>}
+              </ul>
+            </div>
           )}
         </div>
       )}

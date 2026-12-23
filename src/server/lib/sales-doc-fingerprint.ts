@@ -49,6 +49,11 @@ const TAX_INVOICE_SKIP = new Set([
   "PaymentAdjustmentNote",
 ]);
 
+/** PAY-BOX: ใบกำกับภาษีโหมดรวม — กล่องรับเงินพิมพ์ PaidAmount / PaidDate / PaymentMethod ส่วนที่เหลือยังไม่พิมพ์ */
+const TAX_INVOICE_PAYBOX_SKIP = new Set(
+  [...TAX_INVOICE_SKIP].filter((k) => !["PaidAmount", "PaidDate", "PaymentMethod"].includes(k)),
+);
+
 /** CTRL-11: ใบเสนอราคา — หน้าเอกสารไม่พิมพ์สถานะ (sent/accepted/converted …) */
 const QUOTATION_SKIP = new Set(["Status"]);
 
@@ -72,8 +77,28 @@ function stable(row: Row, skip: Set<string>, extraSkip?: Set<string>): [string, 
     .sort(([a], [b]) => a.localeCompare(b));
 }
 
-export function salesDocFingerprint(kind: SalesDocKind, header: Row, lines: Row[]): string {
-  const head = stable(header, COMMON_SKIP, KIND_SKIP[kind]);
+/**
+ * PAY-BOX (Pim 23/12/2569): ใบเสร็จรับเงิน/ใบกำกับภาษี (โหมดรวม) พิมพ์กล่องรับเงินแล้ว → ข้อมูลรับเงินนับเป็นสิ่งที่พิมพ์
+ * เฉพาะการรับเงินที่บันทึกตั้งแต่เวลานี้ — ใบที่รับเงินไว้ก่อนหน้า คงไฟล์ใน Drive เดิม (Pim เลือก "ก." ไม่สร้างไฟล์ใหม่ย้อนหลัง)
+ */
+export const PAYMENT_BOX_SINCE = "2026-12-23T04:43:00.000Z";
+
+export type FingerprintOpts = {
+  /** หน้าเอกสารนี้พิมพ์กล่องรับเงิน (ใบกำกับภาษีขององค์กรโหมดรวม) */
+  paymentBox?: boolean;
+};
+
+function kindSkip(kind: SalesDocKind, header: Row, opts?: FingerprintOpts): Set<string> | undefined {
+  if (kind === "tax-invoice" && opts?.paymentBox && (header.PaymentRecordedAt || "") >= PAYMENT_BOX_SINCE) {
+    // นับเฉพาะที่พิมพ์ในกล่องรับเงิน (วิธี · วันที่ · จำนวนเงิน) — หัก ณ ที่จ่าย/ปรับยอด/หมายเหตุการรับเงิน
+    // ไม่ได้พิมพ์ → แก้แค่นั้นไม่ต้องมีไฟล์ใหม่ที่หน้าตาเหมือนเดิม (CTRL-10)
+    return TAX_INVOICE_PAYBOX_SKIP;
+  }
+  return KIND_SKIP[kind];
+}
+
+export function salesDocFingerprint(kind: SalesDocKind, header: Row, lines: Row[], opts?: FingerprintOpts): string {
+  const head = stable(header, COMMON_SKIP, kindSkip(kind, header, opts));
   const body = [...lines]
     .sort((a, b) => (parseInt(a.LineNumber || "0", 10) || 0) - (parseInt(b.LineNumber || "0", 10) || 0))
     .map((l) => stable(l, LINE_SKIP));

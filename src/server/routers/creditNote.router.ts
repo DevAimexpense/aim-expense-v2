@@ -4,6 +4,7 @@
 // ภาษีขายลด/เพิ่มในเดือนที่ออกใบ (ไม่แก้ใบกำกับเดิม) · ยกเลิกได้ (เลขคงอยู่) — ต้องระบุเหตุผล
 // ===========================================
 
+import { byDocNumberDesc } from "@/lib/doc-number-order";
 import { roundMoney } from "@/lib/money";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
@@ -50,6 +51,7 @@ async function loadSource(
   customerName: string;
   customerTaxId: string;
   customerBranch: string;
+  customerBranchName: string;
   customerAddress: string;
   issuerBranch: string;
   issuerAddress: string;
@@ -72,6 +74,7 @@ async function loadSource(
       customerName: t.CustomerNameSnapshot || "",
       customerTaxId: t.CustomerTaxIdSnapshot || "",
       customerBranch: t.CustomerBranchSnapshot || "",
+      customerBranchName: t.CustomerBranchNameSnapshot || "", // BRANCH-NAME
       customerAddress: t.CustomerAddressSnapshot || "",
       issuerBranch: t.IssuerBranchSnapshot || "",
       issuerAddress: t.IssuerAddressSnapshot || "",
@@ -99,6 +102,7 @@ async function loadSource(
     customerName: b.CustomerNameSnapshot || "",
     customerTaxId: b.CustomerTaxIdSnapshot || "",
     customerBranch: b.CustomerBranchSnapshot || "", // SALE-23
+    customerBranchName: b.CustomerBranchNameSnapshot || "", // BRANCH-NAME
     customerAddress: b.CustomerAddressSnapshot || "",
     issuerBranch: b.IssuerBranchSnapshot || "",
     issuerAddress: b.IssuerAddressSnapshot || "",
@@ -156,7 +160,7 @@ export const creditNoteRouter = router({
       return all
         .filter((r) => isDocInScope(ctx.org, ctx.session.userId, r.EventID, r.PreparedByUserId))
         .filter((r) => !input?.sourceId || r.SourceID === input.sourceId)
-        .sort((a, b) => (b.DocDate || "").localeCompare(a.DocDate || "") || (b.DocNumber || "").localeCompare(a.DocNumber || ""))
+        .sort(byDocNumberDesc()) // SORT-01: เรียงตามเลขที่ (ใบลดหนี้/ใบเพิ่มหนี้ รันแยก → เทียบปี·เดือน·ลำดับ)
         .map(shapeNote);
     }),
 
@@ -265,6 +269,7 @@ export const creditNoteRouter = router({
             CustomerNameSnapshot: src.customerName,
             CustomerTaxIdSnapshot: src.customerTaxId,
             CustomerBranchSnapshot: src.customerBranch,
+            CustomerBranchNameSnapshot: src.customerBranchName,
             CustomerAddressSnapshot: src.customerAddress,
             IssuerBranchSnapshot: src.issuerBranch,
             IssuerAddressSnapshot: src.issuerAddress,

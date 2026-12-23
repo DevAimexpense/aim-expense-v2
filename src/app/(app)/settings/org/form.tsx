@@ -7,6 +7,7 @@ import { imageFileToDataUrl } from "@/lib/utils/image-to-dataurl";
 import { CompanyBanksSection } from "./company-banks-section";
 import { BranchesSection } from "./branches-section";
 import { DocPrefixSection } from "./doc-prefix-section";
+import { DocColorSection } from "./doc-color-section";
 import { PeriodCloseSection } from "./period-close-section";
 import { checkUploadFile, IMAGE_UPLOAD_ACCEPT } from "@/lib/security/upload-types";
 
@@ -574,6 +575,11 @@ export function OrgSettingsForm({
 
           <div style={{ marginTop: "1rem" }}>
             <DocPrefixSection isAdmin={isAdmin} />
+          </div>
+
+          {/* DOC-COLOR: สีเอกสารขาย */}
+          <div style={{ marginTop: "1rem" }}>
+            <DocColorSection isAdmin={isAdmin} />
           </div>
 
           {/* CTRL-01: ปิดงวดบัญชี — เจ้าของ + ผู้ได้รับมอบสิทธิ์ */}

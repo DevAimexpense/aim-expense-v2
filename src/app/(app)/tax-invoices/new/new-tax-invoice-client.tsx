@@ -10,7 +10,7 @@ import Link from "next/link";
 import { trpc } from "@/lib/trpc/client";
 import DateInput from "@/components/shared/date-input";
 import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
-import { saveTiPayment, TiPaymentFields, useTiPayment } from "../payment-fields";
+import { saveTiPayment, TiPaymentFields, useTiPayment, type TiPaymentInitial } from "../payment-fields";
 import {
   blockEnterSubmit,
   DocCustomerBlock,
@@ -80,6 +80,8 @@ interface LineState {
   description: string;
   expenseNature: "goods" | "service";
   quantity: number;
+  /** UNIT-01: หน่วย (ไม่บังคับ) */
+  unit?: string;
   unitPrice: number;
   discountPercent: number;
   notes: string;
@@ -104,6 +106,8 @@ export interface InitialTaxInvoiceData {
     description: string;
     expenseNature: "goods" | "service";
     quantity: number;
+    /** UNIT-01: หน่วย (ไม่บังคับ) */
+    unit?: string;
     unitPrice: number;
     discountPercent: number;
     notes: string;
@@ -121,6 +125,8 @@ interface Props {
   reissueNumber?: string;
   /** TI-PAY-01: หน้าแก้ไขร่าง — ยอดที่ใบวางบิลต้นทางรับไปแล้ว (โหมดสร้างใช้จาก prefill) */
   sourcePaidAmount?: number;
+  /** PAID-RESET: รีเซ็ตใบที่รับเงินแล้ว — ข้อมูลรับเงินเดิม (ช่องรับชำระเปิดพร้อมค่าเดิม) */
+  paymentInitial?: TiPaymentInitial;
 }
 
 type FormState = {
@@ -159,6 +165,7 @@ export function NewTaxInvoiceClient({
   resetReason,
   reissueNumber,
   sourcePaidAmount: sourcePaidAmountProp,
+  paymentInitial,
 }: Props) {
   const router = useRouter();
   const utils = trpc.useUtils();
@@ -208,13 +215,16 @@ export function NewTaxInvoiceClient({
   const whtAmount = round2((totals.subtotal * form.whtPercent) / 100);
   const amountReceivable = round2(totals.grandTotal - whtAmount);
 
-  // TI-PAY: รับชำระพร้อมออกใบ (ไม่ใช้ตอนรีเซ็ต · ใบวางบิลต้นทางรับเงินไปแล้ว = ไม่เปิดซ้ำ)
+  // TI-PAY: รับชำระพร้อมออกใบ (ใบวางบิลต้นทางรับเงินไปแล้ว = ไม่เปิดซ้ำ)
+  // รีเซ็ต: ใช้เฉพาะใบที่รับเงินแล้ว (PAID-RESET) — เปิดพร้อมค่าเดิม ยอดรับคำนวณใหม่ตามยอดที่แก้
   const sourcePaidAmount = sourcePaidAmountProp || prefill.data?.data?.sourcePaidAmount || 0;
-  const canPayHere = !reissueNumber && !(sourcePaidAmount > 0);
-  const [payOn, setPayOn] = useState(false);
+  const paidReset = !!reissueNumber && !!paymentInitial;
+  const canPayHere = (!reissueNumber || paidReset) && !(sourcePaidAmount > 0);
+  const [payOn, setPayOn] = useState(paidReset);
   const pay = useTiPayment({
     subtotal: totals.subtotal,
     grandTotal: totals.grandTotal,
+    initial: paidReset ? paymentInitial : undefined,
     defaultDate: form.docDate,
     docWhtPercent: form.whtPercent,
     lockWht: true,
@@ -307,6 +317,7 @@ export function NewTaxInvoiceClient({
         description: l.description.trim(),
         expenseNature: l.expenseNature,
         quantity: l.quantity,
+        unit: (l.unit || "").trim(),
         unitPrice: l.unitPrice,
         discountPercent: l.discountPercent,
         notes: l.notes.trim() || undefined,
@@ -529,8 +540,8 @@ export function NewTaxInvoiceClient({
                   <tr>
                     <th style={{ width: "40px" }}>#</th>
                     <th>รายละเอียด</th>
-                    <th style={{ width: "110px" }}>ประเภท</th>
                     <th style={{ width: "90px" }}>จำนวน</th>
+                    <th style={{ width: "90px" }}>หน่วย</th>
                     <th style={{ width: "130px" }}>ราคา/หน่วย</th>
                     <th style={{ width: "90px" }}>ส่วนลด %</th>
                     <th style={{ width: "130px" }} className="text-right">
@@ -554,21 +565,6 @@ export function NewTaxInvoiceClient({
                         />
                       </td>
                       <td>
-                        <select
-                          value={line.expenseNature}
-                          onChange={(e) =>
-                            updateLine(line.id, {
-                              expenseNature: e.target.value as "goods" | "service",
-                            })
-                          }
-                          className="app-select"
-                          aria-label={`ประเภทรายการที่ ${idx + 1}`}
-                        >
-                          <option value="service">บริการ</option>
-                          <option value="goods">สินค้า</option>
-                        </select>
-                      </td>
-                      <td>
                         <input
                           type="number"
                           value={line.quantity}
@@ -577,6 +573,17 @@ export function NewTaxInvoiceClient({
                           step={0.01}
                           className="app-input num"
                           aria-label={`จำนวนรายการที่ ${idx + 1}`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          value={line.unit || ""}
+                          onChange={(e) => updateLine(line.id, { unit: e.target.value })}
+                          className="app-input"
+                          placeholder="เช่น ชิ้น, งาน"
+                          maxLength={20}
+                          aria-label={`หน่วยรายการที่ ${idx + 1} (ไม่บังคับ)`}
                         />
                       </td>
                       <td>
@@ -683,21 +690,29 @@ export function NewTaxInvoiceClient({
               </h2>
               {payOn ? (
                 <button type="button" className="app-btn app-btn-ghost app-btn-sm" onClick={() => setPayOn(false)}>
-                  ไม่บันทึกตอนนี้
+                  {paidReset ? "ไม่แก้การรับเงิน" : "ไม่บันทึกตอนนี้"}
                 </button>
               ) : (
                 <button type="button" className="app-btn app-btn-secondary app-btn-sm" onClick={() => setPayOn(true)}>
-                  + บันทึกการรับชำระเงิน
+                  {paidReset ? "แก้ไขข้อมูลการเก็บเงิน" : "+ บันทึกการรับชำระเงิน"}
                 </button>
               )}
             </div>
             {payOn ? (
               <>
-                <p className="docf-pay-hint">บันทึกพร้อมเอกสาร — ยอดรับคำนวณตามยอดรวมด้านบนให้อัตโนมัติ (แก้ได้)</p>
+                <p className="docf-pay-hint">
+                  {paidReset
+                    ? "ใบนี้รับเงินแล้ว — ค่าเดิม (วันที่ วิธีรับ สลิป หัก ณ ที่จ่าย) ใส่ไว้ให้ ยอดรับคำนวณใหม่ตามยอดรวมด้านบน ตรวจแล้วบันทึกพร้อมเอกสาร"
+                    : "บันทึกพร้อมเอกสาร — ยอดรับคำนวณตามยอดรวมด้านบนให้อัตโนมัติ (แก้ได้)"}
+                </p>
                 <TiPaymentFields p={pay} subtotal={totals.subtotal} grandTotal={totals.grandTotal} idPrefix="tipay-form" />
               </>
             ) : (
-              <p className="docf-pay-hint">ลูกค้าจ่ายแล้ว? บันทึกรับเงินพร้อมออกใบได้เลย · หรือบันทึกทีหลังที่หน้าเอกสาร</p>
+              <p className="docf-pay-hint">
+                {paidReset
+                  ? "ข้อมูลรับเงินเดิมคงไว้ตามเดิม — ถ้ายอดเปลี่ยน แก้ทีหลังได้ที่ \"แก้ไขข้อมูลการเก็บเงิน\" หน้าเอกสาร"
+                  : "ลูกค้าจ่ายแล้ว? บันทึกรับเงินพร้อมออกใบได้เลย · หรือบันทึกทีหลังที่หน้าเอกสาร"}
+              </p>
             )}
           </section>
         ) : sourcePaidAmount > 0 ? (

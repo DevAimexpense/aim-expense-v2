@@ -28,6 +28,7 @@ import { statementRouter } from "./statement.router";
 import { creditNoteRouter } from "./creditNote.router";
 import { periodCloseRouter } from "./periodClose.router";
 import { purchaseNoteRouter } from "./purchaseNote.router";
+import { salesImportRouter } from "./salesImport.router";
 
 export const appRouter = router({
   event: eventRouter,
@@ -49,6 +50,7 @@ export const appRouter = router({
   creditNote: creditNoteRouter, // SALE-02
   periodClose: periodCloseRouter, // CTRL-01
   purchaseNote: purchaseNoteRouter, // PUR-11
+  salesImport: salesImportRouter, // BULK-IMPORT
   lineGroup: lineGroupRouter,
   affiliate: affiliateRouter,
   affiliateAdmin: affiliateAdminRouter,

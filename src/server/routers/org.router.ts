@@ -3,6 +3,7 @@
 // สร้าง org + Google Sheets + Drive + set permissions
 // ===========================================
 
+import { docColorError, readDocColor } from "@/lib/doc-color";
 import { sessionNames } from "@/lib/user-names";
 import { z } from "zod";
 import { router, protectedProcedure, orgProcedure } from "../trpc";
@@ -216,6 +217,8 @@ export const orgRouter = router({
       vatRegistered: readVatRegistered(settings),
       // จด VAT: ออกใบเสร็จรับเงินแยกจากใบกำกับภาษี หรือรวมใบเดียว
       receiptMode: readReceiptMode(settings),
+      // DOC-COLOR: สีเอกสารที่เลือก · null = สีเดิม
+      docColor: readDocColor(settings),
       // ฟังก์ชันพิเศษที่ทีมงานเปิดให้ผู้ใช้คนนี้ (หลังบ้าน) — ซ่อนปุ่มถ้าไม่ได้สิทธิ์
       canEditReceiptDate: hasSpecialFeature(settings, "receiptDateEdit", ctx.session.userId),
     };
@@ -429,6 +432,12 @@ export const orgRouter = router({
         vatRegistered: z.boolean().optional(),
         // จด VAT: ออกใบเสร็จรับเงินแยก (separate) หรือรวมกับใบกำกับภาษี (combined)
         receiptMode: z.enum(["separate", "combined"]).optional(),
+        // DOC-COLOR: สีเอกสารขาย "#rrggbb" · null = กลับไปใช้สีเดิมของแต่ละเอกสาร
+        docColor: z
+          .string()
+          .refine((v) => !docColorError(v), { message: "สีนี้ใช้กับเอกสารไม่ได้ (อ่อนเกินไปหรือรูปแบบไม่ถูกต้อง)" })
+          .nullable()
+          .optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -441,14 +450,14 @@ export const orgRouter = router({
       }
 
       // If branchType=HQ, force branchNumber to "00000"
-      const { vatRegistered, receiptMode, ...data } = input;
+      const { vatRegistered, receiptMode, docColor, ...data } = input;
       if (data.branchType === "HQ") {
         data.branchNumber = "00000";
       }
 
       // settings JSON: merge เฉพาะ key ที่ส่งมา (ไม่ทับ key อื่น)
       let settings: Prisma.InputJsonObject | undefined;
-      if (vatRegistered !== undefined || receiptMode !== undefined) {
+      if (vatRegistered !== undefined || receiptMode !== undefined || docColor !== undefined) {
         const current = await prisma.organization.findUnique({
           where: { id: ctx.org.orgId },
           select: { settings: true },
@@ -457,8 +466,12 @@ export const orgRouter = router({
           current?.settings && typeof current.settings === "object" && !Array.isArray(current.settings)
             ? (current.settings as Prisma.JsonObject)
             : {};
+        // docColor = null → ลบ key (กลับไปใช้สีเดิมของแต่ละเอกสาร)
+        const base: Prisma.JsonObject = { ...existing };
+        if (docColor === null) delete base.docColor;
         settings = {
-          ...existing,
+          ...base,
+          ...(docColor ? { docColor: docColor.toLowerCase() } : {}),
           ...(vatRegistered !== undefined ? { vatRegistered } : {}),
           ...(receiptMode !== undefined ? { receiptMode } : {}),
         } as Prisma.InputJsonObject;

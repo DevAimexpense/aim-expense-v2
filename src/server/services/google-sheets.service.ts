@@ -178,6 +178,7 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     "Notes",
     "CreatedAt",
     "CreatedBy",
+    "BranchName", // BRANCH-NAME: ชื่อสาขา (ไม่บังคับ) เช่น "คลองเตย" — ต่อท้าย ไม่ขยับคอลัมน์เดิม
   ],
   [SHEET_TABS.QUOTATIONS]: [
     "QuotationID",
@@ -208,6 +209,8 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     "IsVAT", // FALSE = ไม่มี VAT (ธุรกิจไม่จด VAT) — ว่าง/TRUE = มี VAT 7% (legacy rows)
     "PdfFor", // UpdatedAt ของข้อมูลที่ใช้สร้าง PdfUrl — ไม่ตรง = เอกสารถูกแก้ ต้องบันทึกใหม่
     "PdfContentFor", // CTRL-10: ลายนิ้วมือเนื้อหาที่พิมพ์ (sales-doc-fingerprint) — ตรง = ไม่ต้องมีไฟล์เวอร์ชันใหม่
+    "CustomerBranchSnapshot", // BRANCH-NAME: สาขาลูกค้า (00000 = สำนักงานใหญ่)
+    "CustomerBranchNameSnapshot", // BRANCH-NAME: ชื่อสาขาลูกค้า (ไม่บังคับ) — พิมพ์ "(สาขาที่ 00001 ชื่อสาขา)" ต่อท้ายชื่อ · ต่อท้าย ไม่ขยับคอลัมน์เดิม
   ],
   [SHEET_TABS.QUOTATION_LINES]: [
     "LineID",
@@ -219,6 +222,7 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     "DiscountPercent",
     "LineTotal",
     "Notes",
+    "Unit", // UNIT-01: หน่วยของจำนวน (ไม่บังคับ) — ต่อท้าย ไม่ขยับคอลัมน์เดิม
   ],
   // ===== S24: Billings =====
   [SHEET_TABS.BILLINGS]: [
@@ -271,6 +275,7 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     "PdfContentFor", // CTRL-10: ลายนิ้วมือเนื้อหาที่พิมพ์บนใบวางบิล — ตรง = ไม่ต้องมีไฟล์เวอร์ชันใหม่
     "CustomerBranchSnapshot", // SALE-22: สาขาผู้ซื้อ (00000 = สำนักงานใหญ่) — พิมพ์บนใบเสร็จรับเงิน/ใบกำกับภาษี
     "ReceiptPdfContentFor", // CTRL-10: ลายนิ้วมือเนื้อหาที่พิมพ์บนใบเสร็จ
+    "CustomerBranchNameSnapshot", // BRANCH-NAME: ชื่อสาขาลูกค้า (ไม่บังคับ) — พิมพ์ "(สาขาที่ 00001 ชื่อสาขา)" ต่อท้ายชื่อ · ต่อท้าย ไม่ขยับคอลัมน์เดิม
   ],
   [SHEET_TABS.BILLING_LINES]: [
     "LineID",
@@ -282,6 +287,7 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     "DiscountPercent",
     "LineTotal",
     "Notes",
+    "Unit", // UNIT-01: หน่วยของจำนวน (ไม่บังคับ) — ต่อท้าย ไม่ขยับคอลัมน์เดิม
   ],
   // ===== S25B: Tax Invoices =====
   [SHEET_TABS.TAX_INVOICES]: [
@@ -331,6 +337,7 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     // TI-WHT (22/12/2569): ลูกค้าหัก ณ ที่จ่ายเรา — พิมพ์ใต้ยอดรวม + ยอดชำระ (เหมือนใบวางบิล)
     "WHTPercent",
     "WHTAmount", // = Subtotal × WHTPercent / 100
+    "CustomerBranchNameSnapshot", // BRANCH-NAME: ชื่อสาขาลูกค้า (ไม่บังคับ) — พิมพ์ "(สาขาที่ 00001 ชื่อสาขา)" ต่อท้ายชื่อ · ต่อท้าย ไม่ขยับคอลัมน์เดิม
   ],
   [SHEET_TABS.TAX_INVOICE_LINES]: [
     "LineID",
@@ -343,6 +350,7 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     "DiscountPercent",
     "LineTotal",
     "Notes",
+    "Unit", // UNIT-01: หน่วยของจำนวน (ไม่บังคับ) — ต่อท้าย ไม่ขยับคอลัมน์เดิม
   ],
   [SHEET_TABS.CREDIT_NOTES]: [
     "NoteID",
@@ -381,6 +389,7 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     "PdfUrl",
     "PdfFor",
     "PdfContentFor",
+    "CustomerBranchNameSnapshot", // BRANCH-NAME: ชื่อสาขาลูกค้า (ไม่บังคับ) — พิมพ์ "(สาขาที่ 00001 ชื่อสาขา)" ต่อท้ายชื่อ · ต่อท้าย ไม่ขยับคอลัมน์เดิม
   ],
   [SHEET_TABS.PURCHASE_NOTES]: [
     "NoteID",
